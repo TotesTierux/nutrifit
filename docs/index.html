@@ -569,7 +569,7 @@ function profileHTML(){
     <div class="muted small" style="margin-bottom:10px">Ernährung, Training und Fasten liegen nur lokal auf diesem Gerät. Sichere sie ab und zu per Backup – z. B. als Nachricht an dich selbst. Hier kannst du auch ein Backup aus der alten FitLog- oder NutriScan-App einfügen.</div>
     <div class="grid2"><button class="btn sec" data-act="export">Backup teilen</button><button class="btn sec" data-act="import">Backup einfügen</button></div>
     <button class="btn ghost block" style="margin-top:10px;color:var(--danger)" data-act="reset">Alle Daten löschen</button></div>
-  <div class="muted small" style="text-align:center;padding:8px 0 4px">NutriFit 2.7 · Produktdaten: Open Food Facts (ODbL). Nährwerte sind Richtwerte und ersetzen keine Ernährungsberatung.</div>`;
+  <div class="muted small" style="text-align:center;padding:8px 0 4px">NutriFit 2.8 · Produktdaten: Open Food Facts (ODbL). Nährwerte sind Richtwerte und ersetzen keine Ernährungsberatung.</div>`;
 }
 function profileForm(p){
   p=p||{sex:"f",age:30,height:170,weight:70,target:65,activity:1.375,goal:"lose"};
@@ -608,7 +608,7 @@ function bindOnboarding(){
 function bindPage(){
   const app=$("#app");
   app.onchange=e=>{const t=e.target;
-    if(t.id==="gemModel"){gem().model=t.value;save();toast("Modell: "+t.value);return}
+    if(t.id==="gemModel"){const g=gem();g.model=t.value;g.manual=true;g.blocked[t.value]=0;save();toast("Modell: "+t.value);return}
     if(t.dataset.nset){nset()[t.dataset.nset]=t.checked;save();render();if(t.dataset.nset==="on"&&t.checked)ensureNotifPermission()}
     else if(t.dataset.q){nset()[t.dataset.q]=+t.value;save();render()}};
   app.onclick=e=>{
@@ -623,7 +623,7 @@ function bindPage(){
     if(a==="updshow"){openUpdate(updInfo);return}
     if(a==="gemsetup"){openGemSetup();return}
     if(a==="gemremove"){const g=gem();g.key="";g.models=[];g.model="";save();render();toast("Schlüssel entfernt");return}
-    if(a==="gemtest"){b.disabled=true;b.textContent="Teste …";gemListModels().then(ms=>{toast("✓ Verbunden · "+gem().model);render()}).catch(e=>{toast(e.message==="offline"?"Keine Internetverbindung":e.message);render()});return}
+    if(a==="gemtest"){b.disabled=true;b.textContent="Teste …";gem().blocked={};gemListModels().then(ms=>{toast("✓ Verbunden · "+gem().model);render()}).catch(e=>{toast(e.message==="offline"?"Keine Internetverbindung":e.message);render()});return}
     if(a==="hstart"){habStart(b.dataset.h);return}
     if(a==="hstop"){habStop(b.dataset.h);return}
     if(a==="habstats"){tab="stats";progSeg="habits";render();window.scrollTo(0,0);return}
@@ -1075,61 +1075,124 @@ function openReset(){
 
 /* ===================== KI-Fotoerkennung mit Google Gemini ===================== */
 const GEM="https://generativelanguage.googleapis.com/v1beta";
-function gem(){S.gemini=Object.assign({key:"",model:"",models:[]},S.gemini||{});return S.gemini}
-function httpReq(method,url,headers,body){
+// Immer dasselbe Objekt zurückgeben (Standardwerte nur ergänzen), sonst gehen Änderungen verloren
+function gem(){if(!S.gemini||typeof S.gemini!=="object")S.gemini={};const g=S.gemini,d={key:"",model:"",models:[],modelsAt:0,manual:false};
+  Object.keys(d).forEach(k=>{if(g[k]===undefined)g[k]=d[k]});if(!g.blocked||typeof g.blocked!=="object")g.blocked={};if(!Array.isArray(g.models))g.models=[];return g}
+function httpReq(method,url,headers,body,timeoutMs){
+  const tmo=timeoutMs||(method==="POST"?190000:30000);
   if(NATIVE&&NATIVE.httpRequest){
-    return new Promise((res,rej)=>{const id="h"+(++httpSeq);httpWait[id]={res,t:setTimeout(()=>{delete httpWait[id];rej(new Error("timeout"))},100000)};NATIVE.httpRequest(id,method,url,JSON.stringify(headers||{}),body||null)})
+    return new Promise((res,rej)=>{const id="h"+(++httpSeq);httpWait[id]={res,t:setTimeout(()=>{delete httpWait[id];rej(new Error("timeout"))},tmo)};NATIVE.httpRequest(id,method,url,JSON.stringify(headers||{}),body||null)})
       .then(r=>{if(r.status<=0)throw new Error("offline");return r});
   }
-  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),90000);
-  return fetch(url,{method,headers,body,signal:ctl.signal}).then(async r=>({status:r.status,body:await r.text()})).finally(()=>clearTimeout(t));
+  const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),tmo-5000);
+  return fetch(url,{method,headers,body,signal:ctl.signal}).then(async r=>({status:r.status,body:await r.text()}))
+    .catch(e=>{throw new Error(e&&e.name==="AbortError"?"timeout":"offline")}).finally(()=>clearTimeout(t));
 }
+const gemNum=x=>{const v=parseFloat(String(x==null?"":x).replace(",","."));return isFinite(v)?v:0};
+function gemErrMsg(r){try{return JSON.parse(r.body).error.message||""}catch(e){return""}}
+function gemKeyProblem(r){const m=gemErrMsg(r);return(r.status===400||r.status===403)&&/api key|API_KEY|SERVICE_DISABLED|has not been used in project|is disabled/i.test(m)}
 function gemErr(r){
-  let m="";try{m=JSON.parse(r.body).error.message||""}catch(e){}
-  if(r.status===400&&/api key|API_KEY/i.test(m))return"Der API-Schlüssel ist ungültig. Prüfe ihn im Profil.";
-  if(r.status===403)return"Zugriff verweigert – ist die Gemini API für deinen Schlüssel freigeschaltet?";
-  if(r.status===429)return"Limit erreicht – zu viele Anfragen. Warte kurz und versuche es erneut.";
+  const m=gemErrMsg(r);
+  if(!r||!r.status)return"Keine Antwort von Gemini.";
+  if(r.status===400&&/expired/i.test(m))return"Der API-Schlüssel ist abgelaufen. Erstelle in AI Studio einen neuen und trage ihn im Profil ein.";
+  if(gemKeyProblem(r))return"Der API-Schlüssel wird abgelehnt. Prüfe ihn im Profil (⚙️ → KI-Fotoerkennung).";
+  if(r.status===400&&/location is not supported/i.test(m))return"Gemini ist von deinem Standort aus nicht verfügbar (VPN aktiv?).";
+  if(r.status===429)return"Dein kostenloses Gemini-Limit ist gerade aufgebraucht. Warte ein paar Minuten (oder bis morgen) und versuche es erneut.";
   if(r.status>=500)return"Gemini ist gerade überlastet. Bitte gleich nochmal versuchen.";
-  return"Fehler "+r.status+(m?": "+m.slice(0,120):"");
+  if(r.status===403||r.status===404)return"Kein verfügbares Gemini-Modell für deinen Schlüssel gefunden.";
+  return"Gemini-Fehler "+r.status+(m?": "+m.slice(0,140):"");
 }
-/* Bestes verfügbares Flash-Modell automatisch wählen (Modelle wechseln häufig) */
+function gemRetrySec(r){try{const d=(JSON.parse(r.body).error.details||[]).find(x=>/RetryInfo/.test(x["@type"]||""));const s=parseFloat(String(d&&d.retryDelay||"").replace("s",""));return isFinite(s)?s:0}catch(e){return 0}}
+const gemDaily=r=>/PerDay|per day|daily|limit: 0\b/i.test(r.body||"");
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+/* Bestes verfügbares Modell automatisch wählen (Google ändert die Modelle laufend) */
 function rankModels(list){
   const ok=list.filter(m=>(m.supportedGenerationMethods||[]).includes("generateContent")).map(m=>m.name.replace(/^models\//,""))
-    .filter(n=>/^gemini-/.test(n)&&!/(live|tts|image|audio|embed|preview|exp|thinking|computer|robotics|transcribe|translate|banana)/.test(n));
+    .filter(n=>/^gemini-/.test(n)&&/flash/.test(n)&&!/(live|tts|image|audio|embed|preview|exp|thinking|computer|robotics|transcribe|translate|banana|native)/.test(n));
   const ver=n=>{const v=(n.match(/gemini-(\d+(?:\.\d+)?)/)||[])[1];return v?parseFloat(v):0};
-  const score=n=>(/-flash$/.test(n)?1000:/-flash-lite$/.test(n)?500:/-flash/.test(n)?300:0)+ver(n);
-  return ok.filter(n=>/flash/.test(n)).sort((a,b)=>score(b)-score(a));
+  const score=n=>(/-flash$/.test(n)?1000:/-flash-latest$/.test(n)?900:/-flash-lite$/.test(n)?500:/-flash-lite-latest$/.test(n)?450:/-flash/.test(n)?300:0)+ver(n);
+  return ok.sort((a,b)=>score(b)-score(a));
 }
 async function gemListModels(){
   const g=gem();
-  const r=await httpReq("GET",`${GEM}/models?pageSize=200`,{"x-goog-api-key":g.key});
+  const r=await httpReq("GET",`${GEM}/models?pageSize=1000`,{"x-goog-api-key":g.key});
   if(r.status!==200)throw new Error(gemErr(r));
   const ranked=rankModels(JSON.parse(r.body).models||[]);
   if(!ranked.length)throw new Error("Kein passendes Gemini-Modell gefunden.");
-  g.models=ranked; if(!g.model||!ranked.includes(g.model))g.model=ranked[0]; save(); return ranked;
+  g.models=ranked; g.modelsAt=Date.now();
+  if(!g.model||!ranked.includes(g.model)||!g.manual){g.model=ranked[0];g.manual=false}
+  save(); return ranked;
 }
-async function gemGenerate(parts){
+/* Antworttext robust in JSON umwandeln */
+function gemParse(txt){
+  const t=String(txt||"").trim().replace(/^```(?:json)?\s*/i,"").replace(/```\s*$/,"");
+  try{return JSON.parse(t)}catch(e){}
+  const a=t.indexOf("{"),b=t.lastIndexOf("}");
+  if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1))}catch(e){}}
+  return null;
+}
+async function gemGenerate(parts,schema){
   const g=gem(); if(!g.key)throw new Error("Kein API-Schlüssel hinterlegt.");
-  if(!g.models.length)await gemListModels();
-  const order=[g.model].concat(g.models.filter(m=>m!==g.model)).slice(0,4);
-  const body=JSON.stringify({contents:[{role:"user",parts}],generationConfig:{responseMimeType:"application/json",temperature:0.2}});
-  let last=null;
+  // Modellliste alle 3 Tage auffrischen
+  if(!g.models.length||Date.now()-(g.modelsAt||0)>3*864e5){try{await gemListModels()}catch(e){if(!g.models.length)throw e}}
+  const now=Date.now();
+  // Reihenfolge: gewähltes Modell, dann abwechselnd Flash und Flash-Lite (eigenes Kontingent je Modell)
+  const fl=g.models.filter(m=>!/lite/.test(m)), li=g.models.filter(m=>/lite/.test(m)), mix=[];
+  for(let i=0;i<Math.max(fl.length,li.length);i++){if(fl[i])mix.push(fl[i]);if(i%2===1&&li[(i-1)/2])mix.push(li[(i-1)/2])}
+  li.forEach(m=>{if(!mix.includes(m))mix.push(m)});
+  let order=[...new Set([g.model].concat(fl.slice(0,2),li.slice(0,1),mix))].filter(Boolean);
+  const free=order.filter(m=>!(g.blocked[m]>now)); if(free.length)order=free;
+  order=order.slice(0,8);
+  let last=null, stop=false;
   for(const m of order){
-    const r=await httpReq("POST",`${GEM}/models/${m}:generateContent`,{"Content-Type":"application/json","x-goog-api-key":g.key},body);
-    if(r.status===200){
-      const j=JSON.parse(r.body); const c=j.candidates&&j.candidates[0];
-      const txt=((c&&c.content&&c.content.parts)||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join("");
-      if(!txt)throw new Error(c&&c.finishReason==="SAFETY"?"Gemini hat das Bild abgelehnt.":"Leere Antwort von Gemini.");
-      if(m!==g.model){g.model=m;save()}
-      return JSON.parse((txt.match(/\{[\s\S]*\}/)||[txt])[0]);
+    const opt={thinking:/^gemini-3/.test(m),schema:!!schema};
+    for(let attempt=0;attempt<4;attempt++){
+      const gc={responseMimeType:"application/json",temperature:0.2};
+      if(opt.schema)gc.responseSchema=schema;
+      if(opt.thinking)gc.thinkingConfig={thinkingLevel:"low"};
+      let r;
+      try{r=await httpReq("POST",`${GEM}/models/${m}:generateContent`,{"Content-Type":"application/json","x-goog-api-key":g.key},JSON.stringify({contents:[{role:"user",parts}],generationConfig:gc}))}
+      catch(e){throw e}
+      if(r.status===200){
+        let j=null;try{j=JSON.parse(r.body)}catch(e){}
+        const c=j&&j.candidates&&j.candidates[0];
+        if(!c){last={status:200,body:""};if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw new Error("Gemini hat die Anfrage abgelehnt (Inhaltsfilter). Versuche ein anderes Foto.");break}
+        const txt=((c.content&&c.content.parts)||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join("");
+        const out=gemParse(txt);
+        if(out&&typeof out==="object"){
+          g.blocked[m]=0; if(m!==g.model&&!g.manual)g.model=m; save();
+          return out;
+        }
+        if(c.finishReason==="SAFETY"||c.finishReason==="PROHIBITED_CONTENT")throw new Error("Gemini hat das Bild abgelehnt (Inhaltsfilter).");
+        if(attempt<1){continue}          // unvollständige Antwort → einmal neu versuchen
+        last={status:200,body:""};break;
+      }
+      const msg=gemErrMsg(r);
+      if(r.status===400&&opt.thinking&&/thinking/i.test(msg)){opt.thinking=false;continue}
+      if(r.status===400&&opt.schema&&/schema|response_schema|responseSchema|Invalid JSON payload/i.test(msg)){opt.schema=false;continue}
+      if(gemKeyProblem(r)){last=r;stop=true;break}
+      if(r.status===429){
+        const d=gemRetrySec(r);
+        if(!gemDaily(r)&&attempt<2&&d<=25){await sleep((d||5)*1000+500);continue}
+        g.blocked[m]=Date.now()+(gemDaily(r)?6*36e5:90000);
+      }
+      if(r.status===404||r.status===403)g.blocked[m]=Date.now()+864e5;
+      if(r.status>=500&&attempt<1){await sleep(1500);continue}
+      last=r;break;
     }
-    last=r;
-    if(r.status===404){try{await gemListModels()}catch(e){}continue}
-    if(r.status===429||r.status>=500)continue;   // nächstes Modell probieren
-    break;
+    if(stop)break;
   }
+  save();
+  if(last&&last.status===200)throw new Error("Gemini hat keine verwertbare Antwort geliefert. Bitte nochmal versuchen.");
   throw new Error(gemErr(last||{status:0,body:""}));
 }
+/* Antwortschemata – erzwingen sauberes JSON */
+const NUMS=["kcal","protein","carbs","fat"];
+const FOOD_SCHEMA={type:"OBJECT",properties:{items:{type:"ARRAY",items:{type:"OBJECT",properties:{name:{type:"STRING"},grams:{type:"NUMBER"},kcal:{type:"NUMBER"},protein:{type:"NUMBER"},carbs:{type:"NUMBER"},fat:{type:"NUMBER"}},required:["name","grams"].concat(NUMS)}},comment:{type:"STRING"}},required:["items"]};
+const NUTR_SCHEMA={type:"OBJECT",properties:{kcal:{type:"NUMBER"},protein:{type:"NUMBER"},carbs:{type:"NUMBER"},fat:{type:"NUMBER"}},required:NUMS};
+const RECIPES_SCHEMA={type:"OBJECT",properties:{recipes:{type:"ARRAY",items:{type:"OBJECT",properties:{name:{type:"STRING"},emoji:{type:"STRING"},minutes:{type:"NUMBER"},servings:{type:"NUMBER"},kcal:{type:"NUMBER"},protein:{type:"NUMBER"},carbs:{type:"NUMBER"},fat:{type:"NUMBER"},
+  tags:{type:"ARRAY",items:{type:"STRING"}},ingredients:{type:"ARRAY",items:{type:"OBJECT",properties:{qty:{type:"NUMBER"},unit:{type:"STRING"},name:{type:"STRING"}},required:["qty","unit","name"]}},steps:{type:"ARRAY",items:{type:"STRING"}}},
+  required:["name","servings","ingredients","steps"].concat(NUMS)}}},required:["recipes"]};
 const FOOD_FORMAT=`Antworte NUR mit JSON in genau diesem Format:
 {"items":[{"name":"Name auf Deutsch","grams":Zahl,"kcal":Zahl,"protein":Zahl,"carbs":Zahl,"fat":Zahl}],"comment":"kurzer freundlicher Ernährungstipp auf Deutsch, max. 20 Wörter"}
 Alle Nährwerte gelten für die angegebene Menge "grams" (NICHT pro 100 g). Schätze realistische Portionsgrößen anhand von Teller, Besteck und Proportionen. Getränke in ml wie Gramm angeben. Wenn kein Essen zu sehen ist: {"items":[],"comment":"Kein Essen erkannt."}`;
@@ -1152,7 +1215,12 @@ function photoHTML(){
 }
 async function startCam(){
   const msg=t=>{const m=$("#camMsg");if(m)m.textContent=t};
-  $("#galIn").onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;try{const blob=await shrink(f,1024);stopCam();analyzePhoto(blob)}catch(err){toast("Bild konnte nicht gelesen werden")}};
+  $("#galIn").onchange=async e=>{const f=e.target.files&&e.target.files[0];if(!f)return;stopCam();
+    try{const blob=await shrink(f,1024);analyzePhoto(blob)}
+    catch(err){ // z. B. HEIC: Original direkt an Gemini (unterstützt HEIC/HEIF/PNG/WebP)
+      const name=(f.name||"").toLowerCase(), mime=f.type||(/\.heic$/.test(name)?"image/heic":/\.heif$/.test(name)?"image/heif":/\.png$/.test(name)?"image/png":/\.webp$/.test(name)?"image/webp":"image/jpeg");
+      if(f.size>15e6){toast("Bild ist zu groß (max. 15 MB)");renderAddBody();return}
+      analyzePhoto(f,mime)}};
   $("#descBtn").onclick=()=>{$("#descBox").classList.toggle("hidden");setTimeout(()=>$("#desc")&&$("#desc").focus(),100)};
   $("#descGo").onclick=()=>{const t=$("#desc").value.trim();if(t){stopCam();analyzeText(t)}};
   try{camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1440}},audio:false})}
@@ -1176,40 +1244,42 @@ function shrink(file,max){
 }
 const blobB64=b=>new Promise((res,rej)=>{const r=new FileReader();r.onload=()=>res(String(r.result).split(",")[1]);r.onerror=rej;r.readAsDataURL(b)});
 let lastAI=null;
-async function analyzePhoto(blob){
+async function analyzePhoto(blob,mime){
+  mime=mime||"image/jpeg";
   const url=URL.createObjectURL(blob);
-  lastAI={kind:"photo",blob,url};
+  lastAI={kind:"photo",blob,url,mime};
   aiWait(url,"Gemini analysiert dein Essen …");
   try{
     const b64=await blobB64(blob);
-    const out=await gemGenerate([{text:"Du bist ein präziser Ernährungsassistent. Erkenne alle Lebensmittel und Getränke auf dem Foto einzeln, schätze jeweils die Menge in Gramm und berechne die Nährwerte.\n"+FOOD_FORMAT},{inline_data:{mime_type:"image/jpeg",data:b64}}]);
+    const out=await gemGenerate([{text:"Du bist ein präziser Ernährungsassistent. Erkenne alle Lebensmittel und Getränke auf dem Foto einzeln, schätze jeweils die Menge in Gramm und berechne die Nährwerte.\n"+FOOD_FORMAT},{inline_data:{mime_type:mime,data:b64}}],FOOD_SCHEMA);
     showAI(out,url);
   }catch(e){aiFail(e,url)}
 }
 async function analyzeText(t){
   lastAI={kind:"text",text:t};
   aiWait(null,"Gemini berechnet die Nährwerte …");
-  try{const out=await gemGenerate([{text:`Du bist ein präziser Ernährungsassistent. Der Nutzer beschreibt, was er gegessen hat: """${t.slice(0,800)}"""\nZerlege das in einzelne Lebensmittel, nimm bei fehlenden Mengen typische Portionen an und berechne die Nährwerte.\n`+FOOD_FORMAT}]);showAI(out,null)}
+  try{const out=await gemGenerate([{text:`Du bist ein präziser Ernährungsassistent. Der Nutzer beschreibt, was er gegessen hat: """${t.slice(0,800)}"""\nZerlege das in einzelne Lebensmittel, nimm bei fehlenden Mengen typische Portionen an und berechne die Nährwerte.\n`+FOOD_FORMAT}],FOOD_SCHEMA);showAI(out,null)}
   catch(e){aiFail(e,null)}
 }
-function aiWait(url,txt){const b=$("#addBody");if(!b)return;b.innerHTML=`${url?`<img class="photo" src="${url}" alt="">`:""}<div class="empty" style="padding:16px"><span class="spin"></span><div style="margin-top:10px">${txt}</div></div>`}
+function aiWait(url,txt){const b=$("#addBody");if(!b)return;b.innerHTML=`${url?`<img class="photo" src="${url}" alt="" onerror="this.remove()">`:""}<div class="empty" style="padding:16px"><span class="spin"></span><div style="margin-top:10px">${txt}</div></div>`}
 function aiFail(e,url){
   const b=$("#addBody");if(!b)return;
-  const offline=e&&(e.message==="offline"||e.message==="timeout"||e.name==="TypeError");
-  b.innerHTML=`${url?`<img class="photo" src="${url}" alt="">`:""}<div class="note">${offline?"Keine Verbindung zu Gemini – bist du online?":esc(e&&e.message||"Die Analyse hat nicht geklappt.")}</div>
+  const m=e&&e.message||"";
+  const txt=m==="offline"?"Keine Verbindung zu Gemini – bist du online?":m==="timeout"?"Gemini hat zu lange gebraucht. Bitte nochmal versuchen.":/^(Unexpected|JSON|SyntaxError)/.test(m)?"Gemini hat keine verwertbare Antwort geliefert. Bitte nochmal versuchen.":(m||"Die Analyse hat nicht geklappt.");
+  b.innerHTML=`${url?`<img class="photo" src="${url}" alt="" onerror="this.remove()">`:""}<div class="note">${esc(txt)}</div>
     <div class="grid2" style="margin-top:10px"><button class="btn sec" id="aiRetry">Erneut versuchen</button><button class="btn ghost" id="aiNew">Neues Foto</button></div>`;
-  $("#aiRetry").onclick=()=>lastAI.kind==="photo"?analyzePhoto(lastAI.blob):analyzeText(lastAI.text);
+  $("#aiRetry").onclick=()=>lastAI.kind==="photo"?analyzePhoto(lastAI.blob,lastAI.mime):analyzeText(lastAI.text);
   $("#aiNew").onclick=()=>renderAddBody();
 }
 let aiItems=[];
 function showAI(out,url){
   const b=$("#addBody");if(!b)return;
   const items=(out&&Array.isArray(out.items)?out.items:[]).filter(i=>i&&i.name);
-  aiItems=items.map(i=>{const g=Math.max(1,+i.grams||100);return{name:String(i.name).slice(0,60),grams:g,base:g,kcal:+i.kcal||0,p:+i.protein||0,c:+i.carbs||0,f:+i.fat||0,on:true}});
-  if(!aiItems.length){b.innerHTML=`${url?`<img class="photo" src="${url}" alt="">`:""}<div class="note">${esc(out&&out.comment||"Kein Essen erkannt.")} Versuche ein anderes Foto oder beschreibe die Mahlzeit.</div><button class="btn sec block" style="margin-top:10px" id="aiNew">Neues Foto</button>`;$("#aiNew").onclick=()=>renderAddBody();return}
+  aiItems=items.map(i=>{const g=Math.max(1,gemNum(i.grams)||100);return{name:String(i.name).slice(0,60),grams:g,base:g,kcal:gemNum(i.kcal),p:gemNum(i.protein),c:gemNum(i.carbs),f:gemNum(i.fat),on:true}});
+  if(!aiItems.length){b.innerHTML=`${url?`<img class="photo" src="${url}" alt="" onerror="this.remove()">`:""}<div class="note">${esc(out&&out.comment||"Kein Essen erkannt.")} Versuche ein anderes Foto oder beschreibe die Mahlzeit.</div><button class="btn sec block" style="margin-top:10px" id="aiNew">Neues Foto</button>`;$("#aiNew").onclick=()=>renderAddBody();return}
   const draw=()=>{
     const tot=aiItems.filter(i=>i.on).reduce((a,i)=>{const s=i.grams/i.base;return{k:a.k+i.kcal*s,p:a.p+i.p*s,c:a.c+i.c*s,f:a.f+i.f*s}},{k:0,p:0,c:0,f:0});
-    b.innerHTML=`${url?`<img class="photo" src="${url}" alt="">`:""}
+    b.innerHTML=`${url?`<img class="photo" src="${url}" alt="" onerror="this.remove()">`:""}
     <div class="muted small" style="margin-bottom:8px;font-weight:600">Erkannt – Mengen bei Bedarf anpassen:</div>
     ${aiItems.map((i,ix)=>{const s=i.grams/i.base;return`<div class="aiitem"><input type="checkbox" data-on="${ix}" ${i.on?"checked":""} style="width:20px;height:20px;accent-color:var(--brand)"><div class="n"><b style="font-size:14px">${esc(i.name)}</b><div class="muted small">${r0(i.kcal*s)} kcal · E ${r0(i.p*s)} · K ${r0(i.c*s)} · F ${r0(i.f*s)}</div></div><input class="inp" type="number" inputmode="decimal" data-g="${ix}" value="${r0(i.grams)}"><span class="muted small">g</span></div>`}).join("")}
     <div class="card" style="margin:10px 0"><div class="stat"><div><b>${r0(tot.k)}</b><span>kcal gesamt</span></div><div><b>${r0(tot.p)} g</b><span>Eiweiß</span></div><div><b>${r0(tot.c)} / ${r0(tot.f)} g</b><span>KH / Fett</span></div></div></div>
@@ -1248,7 +1318,7 @@ function openGemSetup(){
     <button class="btn block" id="gemSave">Speichern & testen</button><div id="gemRes" style="margin-top:10px"></div>`,()=>{
     $("#gemSave").onclick=async()=>{
       const k=$("#gemKey").value.trim().replace(/\s/g,""); if(k.length<20){toast("Bitte den vollständigen Schlüssel einfügen");return}
-      const g=gem(); g.key=k; g.models=[]; g.model="";
+      const g=gem(); g.key=k; g.models=[]; g.model=""; g.manual=false; g.blocked={};
       $("#gemRes").innerHTML=`<div class="empty" style="padding:8px"><span class="spin"></span></div>`;
       try{const ms=await gemListModels();save();$("#gemRes").innerHTML=`<div class="note">✓ Verbunden! Modell: <b>${esc(ms[0])}</b>. Du kannst jetzt beim Hinzufügen „📷 Foto“ nutzen.</div>`;render()}
       catch(e){$("#gemRes").innerHTML=`<div class="note" style="color:var(--danger);background:rgba(212,60,60,.08)">${esc(e.message==="offline"?"Keine Internetverbindung.":e.message)}</div>`}
@@ -1268,7 +1338,7 @@ function pushQuick(){
   }catch(e){}
 }
 const UPDATE_URL="https://raw.githubusercontent.com/TotesTierux/nutrifit/main/update.json";
-const APP_VERSION="2.7";
+const APP_VERSION="2.8";
 function appCode(){try{return NATIVE&&NATIVE.appVersion?NATIVE.appVersion():0}catch(e){return 0}}
 let updInfo=null;
 async function checkUpdate(manual){
@@ -1517,7 +1587,7 @@ function openPlanPicker(r,servings){
     const B=$("#ppB");
     B.onclick=e=>{const d=e.target.closest("[data-pd]"),s=e.target.closest("[data-ps]");
       if(d){selD=d.dataset.pd;B.innerHTML=draw()}else if(s){selS=s.dataset.ps;B.innerHTML=draw()}
-      else if(e.target.id==="ppGo"){const rr=r.lib?(myRecipes().find(m=>m.from===r.id)||r):r;addToPlan(selD,selS,entryFromRecipe(rr,servings));closeSheet();weekStart=mondayOf(selD);tab="plan";planSeg="week";render();toast(`📅 Für ${niceDate(selD)} eingeplant`)}};
+      else if(e.target.id==="ppGo"){const rr=r.ai?(myRecipes().find(m=>m.from===r.id)||saveLibRecipe(r)):r.lib?(myRecipes().find(m=>m.from===r.id)||r):r;addToPlan(selD,selS,entryFromRecipe(rr,servings));closeSheet();weekStart=mondayOf(selD);tab="plan";planSeg="week";render();toast(`📅 Für ${niceDate(selD)} eingeplant`)}};
   });
 }
 function openSlotAdd(k,slot){
@@ -1561,9 +1631,9 @@ function openRecipeEdit(id){
     $("#reI").onclick=e=>{const b=e.target.closest("[data-ic]");if(!b)return;ic=b.dataset.ic;document.querySelectorAll("#reI .chip").forEach(c=>c.classList.toggle("on",c===b))};
     const num=s=>parseFloat(String($(s).value).replace(",","."))||0;
     const ai=$("#reAI"); if(ai)ai.onclick=async()=>{ai.disabled=true;ai.textContent="Berechne …";
-      try{const o=await gemGenerate([{text:`Berechne die Nährwerte PRO PORTION für dieses Rezept (${num("#reS")||1} Portionen). Zutaten:\n${$("#reG").value}\nAntworte NUR mit JSON: {"kcal":Zahl,"protein":Zahl,"carbs":Zahl,"fat":Zahl}`}]);
-        $("#reK").value=r0(o.kcal);$("#reP").value=r0(o.protein);$("#reC").value=r0(o.carbs);$("#reF").value=r0(o.fat);toast("Nährwerte berechnet")}
-      catch(e){toast(e.message==="offline"?"Keine Verbindung":e.message)} ai.disabled=false;ai.textContent="✨ Nährwerte per KI berechnen"};
+      try{const o=await gemGenerate([{text:`Berechne die Nährwerte PRO PORTION für dieses Rezept (${num("#reS")||1} Portionen). Zutaten:\n${$("#reG").value}\nAntworte NUR mit JSON: {"kcal":Zahl,"protein":Zahl,"carbs":Zahl,"fat":Zahl}`}],NUTR_SCHEMA);
+        $("#reK").value=r0(gemNum(o.kcal));$("#reP").value=r0(gemNum(o.protein));$("#reC").value=r0(gemNum(o.carbs));$("#reF").value=r0(gemNum(o.fat));toast("Nährwerte berechnet")}
+      catch(e){toast(e.message==="offline"?"Keine Verbindung":e.message==="timeout"?"Gemini hat zu lange gebraucht":e.message)} ai.disabled=false;ai.textContent="✨ Nährwerte per KI berechnen"};
     $("#reGo").onclick=()=>{
       const name=$("#reN").value.trim(); if(!name){toast("Bitte einen Namen eingeben");return}
       const rid=id&&!getRecipe(id).lib?id:"r"+uid2();
@@ -1585,9 +1655,9 @@ function openAIRecipes(){
       try{
         const o=await gemGenerate([{text:`Du bist ein Koch und Ernährungscoach. Schlage 3 abwechslungsreiche, alltagstaugliche Rezepte auf Deutsch vor. Tagesziel des Nutzers: ${T.kcal} kcal, ${T.p} g Eiweiß, Ziel: ${({lose:"abnehmen",lose_slow:"sanft abnehmen",keep:"Gewicht halten",gain:"Muskelaufbau"})[S.profile.goal]}.${fam} Wünsche: ${$("#aiW").value.trim().slice(0,300)||"keine"}.
 Antworte NUR mit JSON: {"recipes":[{"name":"…","emoji":"ein Emoji","minutes":Zahl,"servings":Zahl,"kcal":Zahl,"protein":Zahl,"carbs":Zahl,"fat":Zahl,"tags":["…"],"ingredients":[{"qty":Zahl,"unit":"g|ml|Stück|EL|TL|…","name":"…"}],"steps":["…"]}]}
-Nährwerte gelten PRO PORTION. Zutatenmengen für alle Portionen zusammen.`}]);
-        const rs=(o.recipes||[]).slice(0,5).map(x=>({id:"ai"+uid2(),lib:true,ai:true,name:String(x.name||"Rezept").slice(0,80),ic:x.emoji||"🍽️",min:+x.minutes||0,servings:+x.servings||2,kcal:+x.kcal||0,p:+x.protein||0,c:+x.carbs||0,f:+x.fat||0,tags:(x.tags||[]).map(t=>String(t).toLowerCase()),
-          ingredients:(x.ingredients||[]).map(g=>({qty:+g.qty||0,unit:String(g.unit||""),name:String(g.name||"")})),steps:(x.steps||[]).map(String)}));
+Nährwerte gelten PRO PORTION. Zutatenmengen für alle Portionen zusammen.`}],RECIPES_SCHEMA);
+        const rs=(Array.isArray(o.recipes)?o.recipes:[]).filter(x=>x&&x.name).slice(0,5).map(x=>({id:"ai"+uid2(),lib:true,ai:true,name:String(x.name).slice(0,80),ic:String(x.emoji||"🍽️").slice(0,4),min:gemNum(x.minutes),servings:Math.max(1,Math.round(gemNum(x.servings))||2),kcal:gemNum(x.kcal),p:gemNum(x.protein),c:gemNum(x.carbs),f:gemNum(x.fat),tags:(Array.isArray(x.tags)?x.tags:[]).map(t=>String(t).toLowerCase()),
+          ingredients:(Array.isArray(x.ingredients)?x.ingredients:[]).filter(g=>g&&g.name).map(g=>({qty:gemNum(g.qty),unit:String(g.unit||""),name:String(g.name)})),steps:(Array.isArray(x.steps)?x.steps:[]).map(String)}));
         aiTemp=rs;
         box.innerHTML=rs.length?rs.map(r=>`<div class="card" style="margin-bottom:8px"><div class="row"><span style="font-size:30px">${r.ic}</span><div style="flex:1"><b>${esc(r.name)}</b><div class="muted small">${r.min} Min. · ${r0(r.kcal)} kcal · ${r0(r.p)} g Eiweiß</div></div></div>
           <div class="muted small" style="margin:6px 0 8px">${esc(r.ingredients.map(g=>g.name).slice(0,7).join(", "))}</div><div class="grid2"><button class="btn sec" data-aiv="${r.id}">Ansehen</button><button class="btn" data-ais="${r.id}">⭐ Speichern</button></div></div>`).join(""):`<div class="note">Keine Vorschläge erhalten – bitte nochmal versuchen.</div>`;
@@ -1595,7 +1665,7 @@ Nährwerte gelten PRO PORTION. Zutatenmengen für alle Portionen zusammen.`}]);
           const r=aiTemp.find(x=>x.id===(v||s||{}).dataset?.[v?"aiv":"ais"]);if(!r)return;
           if(s){const m=saveLibRecipe(r);s.disabled=true;s.textContent="✓ Gespeichert";toast(`⭐ ${m.name} gespeichert`)}
           else openAITemp(r)};
-      }catch(e){box.innerHTML=`<div class="note">${esc(e.message==="offline"?"Keine Verbindung zu Gemini.":e.message)}</div>`}
+      }catch(e){box.innerHTML=`<div class="note">${esc(e.message==="offline"?"Keine Verbindung zu Gemini.":e.message==="timeout"?"Gemini hat zu lange gebraucht. Bitte nochmal versuchen.":e.message)}</div>`}
     };
   });
 }

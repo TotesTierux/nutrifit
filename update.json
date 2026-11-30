@@ -1,6 +1,6 @@
 {
-  "versionCode": 11,
-  "versionName": "2.7",
-  "apk": "https://raw.githubusercontent.com/TotesTierux/nutrifit/main/apk/NutriFit-2.7.apk",
-  "notes": "Einladungen enthalten jetzt auch den Link für iPhones\nFamilie gründen und beitreten funktioniert"
+  "versionCode": 12,
+  "versionName": "2.8",
+  "apk": "https://raw.githubusercontent.com/TotesTierux/nutrifit/main/apk/NutriFit-2.8.apk",
+  "notes": "KI-Erkennung (Gemini) deutlich zuverlässiger\nAutomatisch das aktuelle Gemini-Modell, Ausweichen bei Limits\nSchnellere Antworten, kein falsches „Keine Verbindung“ mehr\nHEIC-Fotos aus der Galerie werden erkannt\nKI-Rezepte bleiben beim Einplanen erhalten"
 }

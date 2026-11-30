@@ -391,7 +391,7 @@ public class MainActivity extends Activity {
                         c = (HttpURLConnection) u.openConnection();
                         boolean post = "POST".equals(method);
                         c.setConnectTimeout(15000);
-                        c.setReadTimeout(post ? 90000 : 12000);
+                        c.setReadTimeout(post ? 180000 : 15000);
                         c.setInstanceFollowRedirects(true);
                         boolean isOff = u.getHost().endsWith("openfoodfacts.org");
                         c.setRequestProperty("User-Agent", isOff ? "NutriFit/2.0 (Android; private use)" : browserUA);

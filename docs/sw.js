@@ -1,5 +1,5 @@
-// NutriFit Offline-Cache – Version 0355c3aa
-const C="nutrifit-0355c3aa";const FILES=["./","index.html","zxing.min.js","manifest.webmanifest","icon-180.png","icon-192.png"];
+// NutriFit Offline-Cache – Version f16278dc
+const C="nutrifit-f16278dc";const FILES=["./","index.html","zxing.min.js","manifest.webmanifest","icon-180.png","icon-192.png"];
 self.addEventListener("install",e=>{e.waitUntil(caches.open(C).then(c=>c.addAll(FILES)));self.skipWaiting()});
 self.addEventListener("activate",e=>{e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==C).map(k=>caches.delete(k)))));self.clients.claim()});
 self.addEventListener("fetch",e=>{const u=new URL(e.request.url);if(e.request.method!=="GET"||u.origin!==location.origin)return;
