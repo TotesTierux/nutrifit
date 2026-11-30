@@ -1,6 +1,6 @@
 {
-  "versionCode": 14,
-  "versionName": "2.10",
-  "apk": "https://raw.githubusercontent.com/TotesTierux/nutrifit/main/apk/NutriFit-2.10.apk",
-  "notes": "Behoben: „Software caused connection abort“ bei Gemini (nach WLAN-/Mobilfunk-Wechsel)\nAbgebrochene Verbindungen werden automatisch neu aufgebaut"
+  "versionCode": 15,
+  "versionName": "2.11",
+  "apk": "https://raw.githubusercontent.com/TotesTierux/nutrifit/main/apk/NutriFit-2.11.apk",
+  "notes": "Planer: „✨ KI-Woche“ erstellt Rezepte für alle freien Mittag- und Abendessen\nBeim ＋ einer Mahlzeit: neues Rezept mit KI erstellen und direkt einplanen\nKI-Rezepte ansehen, speichern, einplanen, Zutaten auf die Liste\nRezept-Editor: Namen eingeben – KI füllt Zutaten, Zubereitung und Nährwerte aus"
 }

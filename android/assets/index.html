@@ -46,6 +46,7 @@ nav.tabs .fab{flex:none}
 .sitem .sbox{width:24px;height:24px;border-radius:7px;border:2px solid var(--brand2);display:grid;place-items:center;color:#fff;font-size:14px;flex:none}
 .sitem.done .sbox{background:var(--brand2)}.sitem.done .n{text-decoration:line-through;color:var(--muted)}
 .rcard .ric{font-size:26px;width:36px;text-align:center}
+.aic .aidet{border-top:1px solid var(--line);margin-top:4px;padding-top:4px}
 .syncb{font-size:16px;margin-left:6px;cursor:pointer;vertical-align:middle}
 .gear{border:0;width:38px;height:38px;border-radius:50%;background:var(--card);box-shadow:var(--shadow);font-size:17px;display:grid;place-items:center}
 .gear.on{background:var(--brandSoft)}
@@ -564,7 +565,7 @@ function profileHTML(){
     <div class="muted small" style="margin-bottom:10px">Ernährung, Training und Fasten liegen nur lokal auf diesem Gerät. Sichere sie ab und zu per Backup – z. B. als Nachricht an dich selbst. Hier kannst du auch ein Backup aus der alten FitLog- oder NutriScan-App einfügen.</div>
     <div class="grid2"><button class="btn sec" data-act="export">Backup teilen</button><button class="btn sec" data-act="import">Backup einfügen</button></div>
     <button class="btn ghost block" style="margin-top:10px;color:var(--danger)" data-act="reset">Alle Daten löschen</button></div>
-  <div class="muted small" style="text-align:center;padding:8px 0 4px">NutriFit 2.10 · Produktdaten: Open Food Facts (ODbL). Nährwerte sind Richtwerte und ersetzen keine Ernährungsberatung.</div>`;
+  <div class="muted small" style="text-align:center;padding:8px 0 4px">NutriFit 2.11 · Produktdaten: Open Food Facts (ODbL). Nährwerte sind Richtwerte und ersetzen keine Ernährungsberatung.</div>`;
 }
 function profileForm(p){
   p=p||{sex:"f",age:30,height:170,weight:70,target:65,activity:1.375,goal:"lose"};
@@ -1415,7 +1416,7 @@ function pushQuick(){
   }catch(e){}
 }
 const UPDATE_URL="https://raw.githubusercontent.com/TotesTierux/nutrifit/main/update.json";
-const APP_VERSION="2.10";
+const APP_VERSION="2.11";
 function appCode(){try{return NATIVE&&NATIVE.appVersion?NATIVE.appVersion():0}catch(e){return 0}}
 let updInfo=null;
 async function checkUpdate(manual){
@@ -1548,7 +1549,7 @@ function weekHTML(){
     out+=`<div class="card" style="${isT?"border:2px solid var(--brand2)":""}"><h3>${isT?"Heute · ":""}${new Date(k+"T12:00").toLocaleDateString("de-DE",{weekday:"long",day:"numeric",month:"numeric"})}<span class="muted small">${kc?"≈ "+r0(kc)+" kcal/Portion":""}</span></h3>
     ${MEALS.map(m=>{const es=d?d.slots[m.k]:[];return`<div class="pslot"><span class="pl">${m.ic}</span><div class="pe">${es.map((e,i)=>`<button class="pchip ${e.eaten?"eaten":""}" data-pent="${k}|${m.k}|${i}">${e.ic||"🍽️"} ${esc(e.name)}${e.rid?` <small>×${e.servings}</small>`:""}${e.eaten?" ✓":""}</button>`).join("")}<button class="padd" data-padd="${k}|${m.k}" aria-label="${m.n} planen">＋</button></div></div>`}).join("")}</div>`;
   });
-  out+=`<div class="grid2"><button class="btn sec" data-act="wfill">🎲 Woche füllen</button><button class="btn" data-act="wshop">🛒 Zutaten → Liste</button></div>
+  out+=`${gemReady()?`<button class="btn block" data-act="waiweek" style="margin-bottom:8px">✨ KI-Woche: freie Mahlzeiten mit neuen Rezepten planen</button>`:""}<div class="grid2"><button class="btn sec" data-act="wfill">🎲 Woche füllen</button><button class="btn sec" data-act="wshop">🛒 Zutaten → Liste</button></div>
   <div class="muted small" style="text-align:center;margin:8px 0 14px">„Woche füllen“ plant freie Mittag- und Abendessen mit passenden Rezepten.</div>`;
   return out;
 }
@@ -1620,7 +1621,7 @@ function recipesHTML(){
   const sugg=RECIPE_LIB.filter(l=>!myRecipes().some(m=>m.from===l.id)).filter(match).sort((a,b)=>recipeFit(a)-recipeFit(b));
   return`<input class="inp" id="recQ" placeholder="Rezept oder Zutat suchen" value="${esc(recQ)}" autocomplete="off">
   <div class="chips">${RTAGS.map(([k,l])=>`<button class="chip ${recTag===k?"on":""}" data-rtag="${k}">${l}</button>`).join("")}</div>
-  <div class="grid2" style="margin-bottom:12px"><button class="btn" data-act="rnew">＋ Eigenes Rezept</button><button class="btn sec" data-act="rai">✨ KI-Vorschläge</button></div>
+  <div class="grid2" style="margin-bottom:12px"><button class="btn" data-act="rnew">＋ Eigenes Rezept</button><button class="btn sec" data-act="rai">✨ Mit KI erstellen</button></div>
   <div class="muted small" style="font-weight:700;margin:4px 2px 8px">${SY&&SY.family?"Rezepte der Familie":"Meine Rezepte"} (${mine.length})</div>
   <div class="list">${mine.map(recipeCard).join("")||`<div class="muted small" style="margin:0 2px 10px">Noch keine – speichere Vorschläge mit ⭐ oder lege eigene an.</div>`}</div>
   <div class="muted small" style="font-weight:700;margin:14px 2px 8px">💡 Vorschläge für dich</div>
@@ -1671,9 +1672,10 @@ function openSlotAdd(k,slot){
   const m=MEALS.find(x=>x.k===slot);
   const list=myRecipes().concat(RECIPE_LIB.filter(l=>!myRecipes().some(x=>x.from===l.id)));
   const draw=q=>{q=norm(q||"");return list.filter(r=>!q||norm(r.name).includes(q)).sort((a,b)=>{const pa=(a.tags||[]).includes(slot==="breakfast"?"frühstück":slot==="snack"?"snack":"abend")?0:1,pb=(b.tags||[]).includes(slot==="breakfast"?"frühstück":slot==="snack"?"snack":"abend")?0:1;return pa-pb||(a.lib?1:0)-(b.lib?1:0)}).slice(0,40).map(recipeCard).join("")};
-  openSheet(`${m.ic} ${m.n} · ${niceDate(k)}`,`<input class="inp" id="saQ" placeholder="Rezept suchen" autocomplete="off">
+  openSheet(`${m.ic} ${m.n} · ${niceDate(k)}`,`${gemReady()?`<button class="btn block" id="saAI" style="margin-bottom:10px">✨ Neues Rezept mit KI erstellen</button>`:""}<input class="inp" id="saQ" placeholder="Rezept suchen" autocomplete="off">
     <form class="row" id="saFree" style="margin:8px 0 12px"><input class="inp" id="saT" placeholder="Oder frei eintragen, z. B. Pizza essen"><button class="btn" type="submit">＋</button></form>
     <div class="list" id="saL">${draw("")}</div>`,()=>{
+    const ai=$("#saAI");if(ai)ai.onclick=()=>openAIRecipes([k,slot]);
     $("#saQ").oninput=e=>{$("#saL").innerHTML=draw(e.target.value)};
     $("#saFree").onsubmit=e=>{e.preventDefault();const t=$("#saT").value.trim();if(!t)return;addToPlan(k,slot,{e:uid2(),name:t,ic:"🍽️",servings:1,kcal:0,p:0,c:0,f:0});closeSheet();render()};
     $("#saL").onclick=e=>{const b=e.target.closest("[data-rec]");if(!b)return;let r=getRecipe(b.dataset.rec);if(r.lib)r=saveLibRecipe(r);addToPlan(k,slot,entryFromRecipe(r));closeSheet();render();toast(`${r.name} eingeplant`)};
@@ -1695,6 +1697,7 @@ function openRecipeEdit(id){
   const r=id?getRecipe(id):{name:"",ic:"🍽️",min:20,servings:2,kcal:0,p:0,c:0,f:0,ingredients:[],steps:[],tags:[]};
   const ics=["🍽️","🥗","🍝","🍛","🍲","🥘","🍗","🐟","🥩","🥚","🥣","🥞","🌯","🍕","🍔","🥙","🍜","🍰","🥤","🍎"];
   openSheet(id?"Rezept bearbeiten":"Neues Rezept",`<label class="field"><span>Name</span><input class="inp" id="reN" value="${esc(r.name)}" placeholder="z. B. Omas Gemüsesuppe"></label>
+    ${gemReady()&&!id?`<button class="btn sec block" id="reFill" style="margin:-4px 0 12px">✨ Rest mit KI ausfüllen (Zutaten, Zubereitung, Nährwerte)</button>`:""}
     <div class="chips" id="reI">${ics.map(x=>`<button class="chip ${x===r.ic?"on":""}" data-ic="${x}" style="font-size:18px;padding:4px 8px">${x}</button>`).join("")}</div>
     <div class="grid2"><label class="field"><span>Portionen</span><input class="inp" id="reS" type="number" inputmode="numeric" value="${r.servings}"></label><label class="field"><span>Zeit (Min.)</span><input class="inp" id="reM" type="number" inputmode="numeric" value="${r.min||""}"></label></div>
     <label class="field"><span>Zutaten – eine pro Zeile, z. B. „200 g Nudeln“</span><textarea class="inp" id="reG" rows="6">${esc((r.ingredients||[]).map(g=>(g.qty?String(g.qty).replace(".",",")+" ":"")+(g.unit?g.unit+" ":"")+g.name).join("\n"))}</textarea></label>
@@ -1707,6 +1710,16 @@ function openRecipeEdit(id){
     let ic=r.ic||"🍽️";
     $("#reI").onclick=e=>{const b=e.target.closest("[data-ic]");if(!b)return;ic=b.dataset.ic;document.querySelectorAll("#reI .chip").forEach(c=>c.classList.toggle("on",c===b))};
     const num=s=>parseFloat(String($(s).value).replace(",","."))||0;
+    const fill=$("#reFill"); if(fill)fill.onclick=async()=>{
+      const nm=$("#reN").value.trim(); if(!nm){toast("Gib zuerst einen Namen ein, z. B. „Omas Gulasch“");$("#reN").focus();return}
+      fill.disabled=true; fill.textContent="Gemini schreibt das Rezept …";
+      try{const[x]=await aiMakeRecipes({name:nm,wishes:$("#reG").value.trim()?"Diese Zutaten sollen vorkommen: "+$("#reG").value.trim().replace(/\n/g,", "):""});
+        $("#reS").value=x.servings;$("#reM").value=x.min||"";$("#reG").value=x.ingredients.map(g=>(g.qty?String(g.qty).replace(".",",")+" ":"")+(g.unit?g.unit+" ":"")+g.name).join("\n");
+        $("#reSt").value=x.steps.join("\n");$("#reK").value=r0(x.kcal);$("#reP").value=r0(x.p);$("#reC").value=r0(x.c);$("#reF").value=r0(x.f);$("#reT").value=x.tags.join(", ");
+        const icb=[...document.querySelectorAll("#reI .chip")].find(c=>c.dataset.ic===x.ic);if(icb)icb.click();else ic=x.ic;
+        toast("✨ Rezept ausgefüllt – prüfen und speichern");fill.textContent="✨ Neu ausfüllen"}
+      catch(e){toast(aiErrText(e));fill.textContent="✨ Rest mit KI ausfüllen"}
+      fill.disabled=false};
     const ai=$("#reAI"); if(ai)ai.onclick=async()=>{ai.disabled=true;ai.textContent="Berechne …";
       try{const o=await gemGenerate([{text:`Berechne die Nährwerte PRO PORTION für dieses Rezept (${num("#reS")||1} Portionen). Zutaten:\n${$("#reG").value}\nAntworte NUR mit JSON: {"kcal":Zahl,"protein":Zahl,"carbs":Zahl,"fat":Zahl}`}],NUTR_SCHEMA);
         $("#reK").value=r0(gemNum(o.kcal));$("#reP").value=r0(gemNum(o.protein));$("#reC").value=r0(gemNum(o.carbs));$("#reF").value=r0(gemNum(o.fat));toast("Nährwerte berechnet")}
@@ -1721,36 +1734,121 @@ function openRecipeEdit(id){
     };
   });
 }
-function openAIRecipes(){
+/* ---------- KI-Rezepte: erstellen, ansehen, speichern, einplanen ---------- */
+const MEAL_DE={breakfast:"Frühstück",lunch:"Mittagessen",dinner:"Abendessen",snack:"Snack"};
+let aiTemp=[];
+function aiRecipeObj(x){
+  return{id:"ai"+uid2(),lib:true,ai:true,name:String(x.name||"Rezept").slice(0,80),ic:String(x.emoji||"🍽️").slice(0,4),min:Math.round(gemNum(x.minutes)),servings:Math.max(1,Math.round(gemNum(x.servings))||2),
+    kcal:gemNum(x.kcal),p:gemNum(x.protein),c:gemNum(x.carbs),f:gemNum(x.fat),tags:(Array.isArray(x.tags)?x.tags:[]).map(t=>String(t).toLowerCase()).slice(0,6),
+    ingredients:(Array.isArray(x.ingredients)?x.ingredients:[]).filter(g=>g&&g.name).map(g=>({qty:Math.round(gemNum(g.qty)*100)/100,unit:String(g.unit||""),name:String(g.name)})),
+    steps:(Array.isArray(x.steps)?x.steps:[]).map(String).filter(Boolean)};
+}
+const famSize=()=>SY&&SY.family&&SY.family.members?Math.max(1,SY.family.members.length):1;
+const planServings=r=>SY&&SY.family?famSize():(r.servings>=2?r.servings:1);
+async function aiMakeRecipes({count=3,meal=null,meals=null,wishes="",avoid=[],name=""}){
+  const T=targets(), goal=({lose:"abnehmen",lose_slow:"sanft abnehmen",keep:"Gewicht halten",gain:"Muskelaufbau"})[S.profile&&S.profile.goal]||"ausgewogen essen";
+  const share={breakfast:.25,lunch:.35,dinner:.3,snack:.1};
+  const fam=SY&&SY.family?` Gekocht wird für ${famSize()} Personen – gib "servings" entsprechend an.`:"";
+  let task;
+  if(name)task=`Erstelle das Rezept „${name.slice(0,100)}“ auf Deutsch – so, wie man es typischerweise zubereitet.`;
+  else if(meals)task=`Erstelle ${meals.length} unterschiedliche Rezepte auf Deutsch, in dieser Reihenfolge für: ${meals.map((m,i)=>`${i+1}. ${MEAL_DE[m]} (ca. ${Math.round(T.kcal*share[m]/10)*10} kcal pro Portion)`).join("; ")}. Achte auf Abwechslung (verschiedene Proteine, Küchen, Gemüse) und alltagstaugliche Zubereitung; mittags eher schnell.`;
+  else task=`Schlage ${count} abwechslungsreiche, alltagstaugliche Rezepte auf Deutsch vor${meal?` für ${MEAL_DE[meal]} (ca. ${Math.round(T.kcal*share[meal]/10)*10} kcal pro Portion)`:""}.`;
+  const prompt=`Du bist ein Koch und Ernährungscoach. ${task}
+Nutzer: Tagesziel ${T.kcal} kcal und ${T.p} g Eiweiß, Ziel: ${goal}.${fam}
+${wishes?`Wünsche/Vorräte: ${wishes.slice(0,400)}.`:""}${avoid.length?` Nicht noch einmal: ${avoid.slice(0,20).join(", ")}.`:""}
+Gib für jedes Rezept ein passendes Emoji, Zeit in Minuten, Portionen, Nährwerte PRO PORTION (kcal, protein, carbs, fat in Gramm), 2–4 kurze Stichworte (z. B. schnell, vegetarisch, familie), alle Zutaten mit Menge und Einheit (Mengen für ALLE Portionen zusammen, Einheiten wie g, ml, Stück, EL, TL) und die Zubereitung in kurzen Schritten.
+Antworte NUR mit JSON: {"recipes":[{"name":"…","emoji":"…","minutes":0,"servings":0,"kcal":0,"protein":0,"carbs":0,"fat":0,"tags":["…"],"ingredients":[{"qty":0,"unit":"g","name":"…"}],"steps":["…"]}]}`;
+  const o=await gemGenerate([{text:prompt}],RECIPES_SCHEMA);
+  const rs=(Array.isArray(o.recipes)?o.recipes:[]).filter(x=>x&&x.name).map(aiRecipeObj);
+  if(!rs.length)throw new Error("Gemini hat keine Rezepte geliefert. Bitte nochmal versuchen.");
+  aiTemp=aiTemp.concat(rs).slice(-40);
+  return rs;
+}
+const aiErrText=e=>e.message==="offline"||e.message==="timeout"?netMsg(e):e.message;
+function aiDetailHTML(r){
+  return`<div class="aidet hidden" id="det-${r.id}"><div class="muted small" style="font-weight:700;margin:8px 0 4px">Zutaten (${r.servings} Portion${r.servings>1?"en":""})</div>
+    ${r.ingredients.map(g=>`<div class="kv" style="padding:5px 0"><span>${esc(g.name)}</span><span class="muted">${fmtQty(g.qty,g.unit)}</span></div>`).join("")}
+    ${r.steps.length?`<div class="muted small" style="font-weight:700;margin:10px 0 4px">Zubereitung</div><ol style="padding-left:18px;margin:0;line-height:1.5;font-size:13.5px">${r.steps.map(s=>`<li style="margin-bottom:4px">${esc(s)}</li>`).join("")}</ol>`:""}</div>`;
+}
+/* Karten mit Aktionen. ctx: {slot:[tag,mahlzeit]} | {week:true} | {} */
+function aiCardsHTML(rs,ctx,labels){
+  return rs.map((r,i)=>`<div class="card aic" style="margin-bottom:8px">
+    <div class="row">${ctx.week?`<input type="checkbox" data-aichk="${r.id}" checked style="width:22px;height:22px;accent-color:var(--brand);flex:none">`:""}<span style="font-size:30px">${esc(r.ic)}</span>
+      <div style="flex:1;min-width:0">${labels&&labels[i]?`<div class="muted small" style="font-weight:700">${esc(labels[i])}</div>`:""}<b>${esc(r.name)}</b><div class="muted small">${r.min?r.min+" Min. · ":""}${r0(r.kcal)} kcal · ${r0(r.p)} g Eiweiß · ${r.servings} Port.</div></div></div>
+    <div class="muted small" style="margin:6px 0 8px">${esc(r.ingredients.map(g=>g.name).slice(0,8).join(", "))}</div>
+    ${aiDetailHTML(r)}
+    <div class="grid2" style="margin-top:8px"><button class="btn ghost" data-aidet="${r.id}">Rezept ansehen</button>${ctx.week?"<span></span>":ctx.slot?`<button class="btn" data-aiplan="${r.id}">📅 Einplanen</button>`:`<button class="btn" data-aisave="${r.id}">⭐ Speichern</button>`}</div>
+    ${ctx.week?"":`<div class="grid2" style="margin-top:8px">${ctx.slot?`<button class="btn sec" data-aisave="${r.id}">⭐ Nur speichern</button>`:`<button class="btn sec" data-aipick="${r.id}">📅 Einplanen</button>`}<button class="btn sec" data-aishop="${r.id}">🛒 Zutaten</button></div>`}
+  </div>`).join("");
+}
+function savedFor(r){return myRecipes().find(m=>m.from===r.id)||saveLibRecipe(r)}
+function bindAiCards(box,ctx){
+  box.onclick=e=>{
+    const b=e.target.closest("button"); if(!b)return;
+    const id=b.dataset.aidet||b.dataset.aiplan||b.dataset.aisave||b.dataset.aipick||b.dataset.aishop; const r=aiTemp.find(x=>x.id===id); if(!r)return;
+    if(b.dataset.aidet){const d=$("#det-"+r.id);d.classList.toggle("hidden");b.textContent=d.classList.contains("hidden")?"Rezept ansehen":"Weniger";return}
+    if(b.dataset.aisave){const m=savedFor(r);b.disabled=true;b.textContent="✓ Gespeichert";toast(`⭐ ${m.name} gespeichert`);return}
+    if(b.dataset.aiplan){const[k,sl]=ctx.slot;const m=savedFor(r);addToPlan(k,sl,entryFromRecipe(m,planServings(m)));closeSheet();weekStart=mondayOf(k);tab="plan";planSeg="week";render();toast(`📅 ${m.name} eingeplant & gespeichert`);return}
+    if(b.dataset.aipick){openPlanPicker(savedFor(r),planServings(r));return}
+    if(b.dataset.aishop){const n=addIngredientsToShop(r.ingredients);b.disabled=true;b.textContent="✓ Auf der Liste";toast(`🛒 ${n} Zutaten auf der Einkaufsliste`);return}
+  };
+}
+/* KI-Vorschläge (Rezepte-Reiter oder für eine bestimmte Mahlzeit im Plan) */
+function openAIRecipes(slotCtx){
   if(!gemReady()){openGemSetup();return}
-  const T=targets();
-  openSheet("✨ KI-Rezeptvorschläge",`<label class="field"><span>Worauf hast du Lust? Was ist noch da? (optional)</span><textarea class="inp" id="aiW" rows="3" placeholder="z. B. schnell, vegetarisch, mit Brokkoli und Reis, kinderfreundlich"></textarea></label>
-    <button class="btn block" id="aiGo">3 Rezepte vorschlagen</button><div id="aiR" style="margin-top:12px"></div>`,()=>{
+  const ctx=slotCtx?{slot:slotCtx}:{}; const meal=slotCtx?slotCtx[1]:null;
+  const title=slotCtx?`✨ KI-Rezept · ${MEAL_DE[meal]}, ${niceDate(slotCtx[0])}`:"✨ Rezepte mit KI erstellen";
+  openSheet(title,`<label class="field"><span>Worauf hast du Lust? Was ist noch da? (optional)</span><textarea class="inp" id="aiW" rows="3" placeholder="z. B. schnell, vegetarisch, mit Brokkoli und Reis, kinderfreundlich"></textarea></label>
+    <div class="chips" id="aiQ">${["⚡ schnell","🥕 vegetarisch","💪 viel Eiweiß","🥩 low carb","👨‍👩‍👧 kinderfreundlich","💶 günstig"].map(x=>`<button class="chip" data-q="${esc(x.replace(/^\S+\s/,""))}">${x}</button>`).join("")}</div>
+    <button class="btn block" id="aiGo">✨ 3 Rezepte erstellen</button><div id="aiR" style="margin-top:12px"></div>`,()=>{
+    const w=$("#aiW");
+    $("#aiQ").onclick=e=>{const b=e.target.closest("[data-q]");if(!b)return;w.value=(w.value.trim()?w.value.trim()+", ":"")+b.dataset.q};
+    const box=$("#aiR"); bindAiCards(box,ctx);
     $("#aiGo").onclick=async()=>{
-      const box=$("#aiR"); box.innerHTML=`<div class="empty"><span class="spin"></span><div style="margin-top:8px">Gemini denkt nach …</div></div>`;
-      const fam=SY&&SY.family?` Es wird für eine Familie mit ${SY.family.members.length} Personen gekocht.`:"";
-      try{
-        const o=await gemGenerate([{text:`Du bist ein Koch und Ernährungscoach. Schlage 3 abwechslungsreiche, alltagstaugliche Rezepte auf Deutsch vor. Tagesziel des Nutzers: ${T.kcal} kcal, ${T.p} g Eiweiß, Ziel: ${({lose:"abnehmen",lose_slow:"sanft abnehmen",keep:"Gewicht halten",gain:"Muskelaufbau"})[S.profile.goal]}.${fam} Wünsche: ${$("#aiW").value.trim().slice(0,300)||"keine"}.
-Antworte NUR mit JSON: {"recipes":[{"name":"…","emoji":"ein Emoji","minutes":Zahl,"servings":Zahl,"kcal":Zahl,"protein":Zahl,"carbs":Zahl,"fat":Zahl,"tags":["…"],"ingredients":[{"qty":Zahl,"unit":"g|ml|Stück|EL|TL|…","name":"…"}],"steps":["…"]}]}
-Nährwerte gelten PRO PORTION. Zutatenmengen für alle Portionen zusammen.`}],RECIPES_SCHEMA);
-        const rs=(Array.isArray(o.recipes)?o.recipes:[]).filter(x=>x&&x.name).slice(0,5).map(x=>({id:"ai"+uid2(),lib:true,ai:true,name:String(x.name).slice(0,80),ic:String(x.emoji||"🍽️").slice(0,4),min:gemNum(x.minutes),servings:Math.max(1,Math.round(gemNum(x.servings))||2),kcal:gemNum(x.kcal),p:gemNum(x.protein),c:gemNum(x.carbs),f:gemNum(x.fat),tags:(Array.isArray(x.tags)?x.tags:[]).map(t=>String(t).toLowerCase()),
-          ingredients:(Array.isArray(x.ingredients)?x.ingredients:[]).filter(g=>g&&g.name).map(g=>({qty:gemNum(g.qty),unit:String(g.unit||""),name:String(g.name)})),steps:(Array.isArray(x.steps)?x.steps:[]).map(String)}));
-        aiTemp=rs;
-        box.innerHTML=rs.length?rs.map(r=>`<div class="card" style="margin-bottom:8px"><div class="row"><span style="font-size:30px">${r.ic}</span><div style="flex:1"><b>${esc(r.name)}</b><div class="muted small">${r.min} Min. · ${r0(r.kcal)} kcal · ${r0(r.p)} g Eiweiß</div></div></div>
-          <div class="muted small" style="margin:6px 0 8px">${esc(r.ingredients.map(g=>g.name).slice(0,7).join(", "))}</div><div class="grid2"><button class="btn sec" data-aiv="${r.id}">Ansehen</button><button class="btn" data-ais="${r.id}">⭐ Speichern</button></div></div>`).join(""):`<div class="note">Keine Vorschläge erhalten – bitte nochmal versuchen.</div>`;
-        box.onclick=e=>{const v=e.target.closest("[data-aiv]"),s=e.target.closest("[data-ais]");
-          const r=aiTemp.find(x=>x.id===(v||s||{}).dataset?.[v?"aiv":"ais"]);if(!r)return;
-          if(s){const m=saveLibRecipe(r);s.disabled=true;s.textContent="✓ Gespeichert";toast(`⭐ ${m.name} gespeichert`)}
-          else openAITemp(r)};
-      }catch(e){box.innerHTML=`<div class="note">${esc(e.message==="offline"?"Keine Verbindung zu Gemini.":e.message==="timeout"?"Gemini hat zu lange gebraucht. Bitte nochmal versuchen.":e.message)}</div>`}
+      const go=$("#aiGo"); go.disabled=true; go.textContent="Gemini kocht …";
+      box.innerHTML=`<div class="empty"><span class="spin"></span><div style="margin-top:8px">Rezepte werden erstellt – das dauert etwa 10–30 Sekunden …</div></div>`;
+      try{const rs=await aiMakeRecipes({count:3,meal,wishes:w.value.trim(),avoid:myRecipes().map(r=>r.name)});
+        if(!$("#aiR"))return; box.innerHTML=aiCardsHTML(rs,ctx); go.textContent="✨ 3 weitere Rezepte";}
+      catch(e){if(!$("#aiR"))return;box.innerHTML=`<div class="note">${esc(aiErrText(e))}</div>`;go.textContent="✨ Nochmal versuchen"}
+      go.disabled=false;
     };
   });
 }
-let aiTemp=[];
-function openAITemp(r){RECIPE_LIB_TMP=r;openRecipe(r.id)}
-let RECIPE_LIB_TMP=null;
+/* Ganze Woche: freie Mittag- und Abendessen mit KI-Rezepten füllen */
+function emptyWeekSlots(){
+  const out=[];[...Array(7)].map((_,i)=>addDays(weekStart,i)).filter(k=>k>=today()).forEach(k=>["lunch","dinner"].forEach(sl=>{const d=peekPlan(k);if(!(d&&d.slots[sl]&&d.slots[sl].length))out.push([k,sl])}));
+  return out;
+}
+function openAIWeek(){
+  if(!gemReady()){openGemSetup();return}
+  const slots=emptyWeekSlots();
+  if(!slots.length){toast("In dieser Woche sind Mittag- und Abendessen schon verplant");return}
+  const use=slots.slice(0,10);
+  const lab=([k,sl])=>`${new Date(k+"T12:00").toLocaleDateString("de-DE",{weekday:"short",day:"numeric",month:"numeric"})} · ${MEAL_DE[sl]}`;
+  openSheet("✨ KI-Woche planen",`<div class="muted small" style="margin-bottom:10px;line-height:1.5">Gemini erstellt <b>${use.length} Rezepte</b> für die freien Mittag- und Abendessen${slots.length>use.length?` (die ersten ${use.length} von ${slots.length})`:""}. Du wählst danach aus, was eingeplant und gespeichert wird.</div>
+    <label class="field"><span>Wünsche für die Woche (optional)</span><textarea class="inp" id="awW" rows="2" placeholder="z. B. 2× Fisch, ein Veggie-Tag, wenig Aufwand unter der Woche"></textarea></label>
+    <button class="btn block" id="awGo">✨ Woche erstellen</button><div id="awR" style="margin-top:12px"></div>`,()=>{
+    const box=$("#awR"); let rs=[];
+    bindAiCards(box,{week:true});
+    $("#awGo").onclick=async()=>{
+      const go=$("#awGo"); go.disabled=true; go.textContent="Gemini plant …";
+      box.innerHTML=`<div class="empty"><span class="spin"></span><div style="margin-top:8px">${use.length} Rezepte werden erstellt – das kann bis zu einer Minute dauern …</div></div>`;
+      try{
+        rs=await aiMakeRecipes({meals:use.map(s=>s[1]),wishes:$("#awW").value.trim(),avoid:myRecipes().map(r=>r.name)});
+        if(!$("#awR"))return;
+        const n=Math.min(rs.length,use.length);
+        box.innerHTML=aiCardsHTML(rs.slice(0,n),{week:true},use.slice(0,n).map(lab))+`<button class="btn block" id="awSave" style="position:sticky;bottom:0">📅 Ausgewählte einplanen & speichern</button>`;
+        $("#awSave").onclick=()=>{let c=0;
+          rs.slice(0,n).forEach((r,i)=>{const cb=box.querySelector(`[data-aichk="${r.id}"]`);if(!cb||!cb.checked)return;const m=savedFor(r);addToPlan(use[i][0],use[i][1],entryFromRecipe(m,planServings(m)));c++});
+          closeSheet();planSeg="week";render();toast(c?`📅 ${c} Rezepte eingeplant & gespeichert`:"Nichts ausgewählt")};
+        go.textContent="✨ Neu erstellen";
+      }catch(e){if(!$("#awR"))return;box.innerHTML=`<div class="note">${esc(aiErrText(e))}</div>`;go.textContent="✨ Nochmal versuchen"}
+      go.disabled=false;
+    };
+  });
+}
 const _getRecipe=getRecipe;
-getRecipe=function(id){return _getRecipe(id)||(RECIPE_LIB_TMP&&RECIPE_LIB_TMP.id===id?RECIPE_LIB_TMP:null)};
+getRecipe=function(id){return _getRecipe(id)||aiTemp.find(r=>r.id===id)||null};
 
 function bindPlanner(){
   bindShop();
@@ -1765,6 +1863,7 @@ function plannerClick(b){
   if(b.dataset.act==="sclear"){liveRecs("shop").filter(i=>i.done).forEach(i=>{i.del=true;touch("shop",i.id)});render();return true}
   if(b.dataset.act==="rnew"){openRecipeEdit(null);return true}
   if(b.dataset.act==="rai"){openAIRecipes();return true}
+  if(b.dataset.act==="waiweek"){openAIWeek();return true}
   if(b.dataset.padd){const[k,s]=b.dataset.padd.split("|");openSlotAdd(k,s);return true}
   if(b.dataset.pent){const[k,s,i]=b.dataset.pent.split("|");openEntry(k,s,+i);return true}
   if(b.dataset.rtag){recTag=b.dataset.rtag;render();return true}
