@@ -1,6 +1,6 @@
 {
-  "versionCode": 12,
-  "versionName": "2.8",
-  "apk": "https://raw.githubusercontent.com/TotesTierux/nutrifit/main/apk/NutriFit-2.8.apk",
-  "notes": "KI-Erkennung (Gemini) deutlich zuverlässiger\nAutomatisch das aktuelle Gemini-Modell, Ausweichen bei Limits\nSchnellere Antworten, kein falsches „Keine Verbindung“ mehr\nHEIC-Fotos aus der Galerie werden erkannt\nKI-Rezepte bleiben beim Einplanen erhalten"
+  "versionCode": 13,
+  "versionName": "2.9",
+  "apk": "https://raw.githubusercontent.com/TotesTierux/nutrifit/main/apk/NutriFit-2.9.apk",
+  "notes": "Gemini über dein Google-Konto (Firebase) – kein API-Schlüssel mehr nötig\nNeuer Reiter „✍️ Text“: Essen beschreiben, Gemini schätzt die Kalorien\nIn der Suche: „Mit KI schätzen“ und „Online suchen“\nGenaue Fehlermeldungen statt „Bist du online?“\nKI-Verbindung testen unter ⚙️ → KI"
 }

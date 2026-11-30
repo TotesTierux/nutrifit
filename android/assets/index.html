@@ -564,7 +564,7 @@ function profileHTML(){
     <div class="muted small" style="margin-bottom:10px">Ernährung, Training und Fasten liegen nur lokal auf diesem Gerät. Sichere sie ab und zu per Backup – z. B. als Nachricht an dich selbst. Hier kannst du auch ein Backup aus der alten FitLog- oder NutriScan-App einfügen.</div>
     <div class="grid2"><button class="btn sec" data-act="export">Backup teilen</button><button class="btn sec" data-act="import">Backup einfügen</button></div>
     <button class="btn ghost block" style="margin-top:10px;color:var(--danger)" data-act="reset">Alle Daten löschen</button></div>
-  <div class="muted small" style="text-align:center;padding:8px 0 4px">NutriFit 2.8 · Produktdaten: Open Food Facts (ODbL). Nährwerte sind Richtwerte und ersetzen keine Ernährungsberatung.</div>`;
+  <div class="muted small" style="text-align:center;padding:8px 0 4px">NutriFit 2.9 · Produktdaten: Open Food Facts (ODbL). Nährwerte sind Richtwerte und ersetzen keine Ernährungsberatung.</div>`;
 }
 function profileForm(p){
   p=p||{sex:"f",age:30,height:170,weight:70,target:65,activity:1.375,goal:"lose"};
@@ -617,8 +617,7 @@ function bindPage(){
     if(a==="updcheck"){b.disabled=true;b.textContent="Suche …";checkUpdate(true).then(()=>{if(tab==="profile")render()});return}
     if(a==="updshow"){openUpdate(updInfo);return}
     if(a==="gemsetup"){openGemSetup();return}
-    if(a==="gemremove"){const g=gem();g.key="";g.models=[];g.model="";save();render();toast("Schlüssel entfernt");return}
-    if(a==="gemtest"){b.disabled=true;b.textContent="Teste …";gem().blocked={};gemListModels().then(ms=>{toast("✓ Verbunden · "+gem().model);render()}).catch(e=>{toast(e.message==="offline"?"Keine Internetverbindung":e.message);render()});return}
+    if(a==="gemtest"){runGemTest();return}
     if(a==="hstart"){habStart(b.dataset.h);return}
     if(a==="hstop"){habStop(b.dataset.h);return}
     if(a==="habstats"){tab="stats";progSeg="habits";render();window.scrollTo(0,0);return}
@@ -667,11 +666,11 @@ $("#scrim").addEventListener("click",e=>{if(e.target.id==="scrim")closeSheet()})
 /* ---------- Hinzufügen ---------- */
 let addMeal="breakfast",addMode="search";
 function openAdd(meal){
-  addMeal=meal; addMode=gem().key?"photo":"search";
+  addMeal=meal; addMode=gemReady()?"photo":"search";
   const m=MEALS.find(x=>x.k===meal);
   openSheet(`${m.ic} ${m.n}`,`
     <div class="chips" id="mealPick" style="margin-top:0">${MEALS.map(x=>`<button class="chip ${x.k===meal?"on":""}" data-m="${x.k}">${x.n}</button>`).join("")}</div>
-    <div class="seg" id="modeSeg"><button data-mode="photo">📷 Foto</button><button data-mode="search">🔎 Suche</button><button data-mode="scan">▮▮ Scan</button><button data-mode="online">🌐 Online</button><button data-mode="custom">✏️ Manuell</button></div>
+    <div class="seg" id="modeSeg"><button data-mode="photo">📷 Foto</button><button data-mode="text">✍️ Text</button><button data-mode="search">🔎 Suche</button><button data-mode="scan">▮▮ Scan</button><button data-mode="custom">✏️ Manuell</button></div>
     <div id="addBody"></div>`,()=>{
       $("#mealPick").onclick=e=>{const b=e.target.closest("[data-m]");if(!b)return;addMeal=b.dataset.m;document.querySelectorAll("#mealPick .chip").forEach(c=>c.classList.toggle("on",c===b))};
       $("#modeSeg").onclick=e=>{const b=e.target.closest("[data-mode]");if(b){addMode=b.dataset.mode;renderAddBody()}};
@@ -680,15 +679,20 @@ function openAdd(meal){
 }
 function renderAddBody(){
   stopScan(); stopCam();
-  document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.mode===addMode));
+  document.querySelectorAll("#modeSeg button").forEach(b=>b.classList.toggle("on",b.dataset.mode===(addMode==="online"?"search":addMode)));
   const body=$("#addBody");
   if(addMode==="search"){
     body.innerHTML=`<input class="inp" id="q" placeholder="Lebensmittel suchen, z. B. Banane" autocomplete="off"><div class="list" id="res" style="margin-top:10px"></div>`;
     const q=$("#q"); q.oninput=()=>drawResults(q.value); drawResults(""); setTimeout(()=>q.focus(),250);
-    $("#res").onclick=e=>{const b=e.target.closest("[data-fid]");if(b)openPortion(findFood(b.dataset.fid))};
+    $("#res").onclick=e=>{const b=e.target.closest("[data-fid]");if(b){openPortion(findFood(b.dataset.fid));return}
+      const qv=$("#q").value.trim();
+      if(e.target.closest("[data-aiq]")){analyzeText(qv);return}
+      if(e.target.closest("[data-onq]")){addMode="online";renderAddBody();const o=$("#oq");if(o){o.value=qv;$("#oGo").click()}}};
   }else if(addMode==="photo"){
     body.innerHTML=photoHTML();
-    if(gem().key)startCam(); else body.querySelector("[data-act=gemsetup]").onclick=openGemSetup;
+    if(gemReady())startCam(); else body.querySelector("[data-act=gemsetup]").onclick=openGemSetup;
+  }else if(addMode==="text"){
+    body.innerHTML=textHTML(); bindText();
   }else if(addMode==="scan"){
     body.innerHTML=scanHTML(); startScan();
   }else if(addMode==="online"){
@@ -717,7 +721,8 @@ function drawResults(q){
   const res=$("#res"); q=norm(q.trim()); let list,head="";
   if(!q){const rec=S.recent.slice(0,8);list=rec.length?rec:FOODS.slice(0,12);head=rec.length?"Zuletzt gegessen":"Beliebt"}
   else{list=allFoods().filter(f=>norm(f.name).includes(q)).sort((a,b)=>norm(a.name).indexOf(q)-norm(b.name).indexOf(q)).slice(0,40)}
-  res.innerHTML=(head?`<div class="muted small" style="margin:2px 2px 8px;font-weight:600">${head}</div>`:"")+(list.length?list.map(f=>`<button class="li" data-fid="${f.id}"><div class="n"><b>${esc(f.name)}</b><small>${r0(f.kcal)} kcal / 100 g · ${esc(f.plabel||"Portion")} = ${r0(f.portion)} g</small></div><span class="plus">+</span></button>`).join(""):`<div class="empty small">Nichts gefunden. Probiere „Beschreiben“ oder lege es unter „Eigenes“ an.</div>`);
+  const extra=q?`<div class="grid2" style="margin-bottom:10px">${gemReady()?`<button class="btn sec" data-aiq="1">✨ Mit KI schätzen</button>`:"<span></span>"}<button class="btn ghost" data-onq="1">🌐 Online suchen</button></div>`:"";
+  res.innerHTML=extra+(head?`<div class="muted small" style="margin:2px 2px 8px;font-weight:600">${head}</div>`:"")+(list.length?list.map(f=>`<button class="li" data-fid="${f.id}"><div class="n"><b>${esc(f.name)}</b><small>${r0(f.kcal)} kcal / 100 g · ${esc(f.plabel||"Portion")} = ${r0(f.portion)} g</small></div><span class="plus">+</span></button>`).join(""):`<div class="empty small">Nichts gefunden. Probiere „Beschreiben“ oder lege es unter „Eigenes“ an.</div>`);
 }
 function openPortion(f){
   if(!f)return;
@@ -1077,13 +1082,18 @@ function httpReq(method,url,headers,body,timeoutMs){
   const tmo=timeoutMs||(method==="POST"?190000:30000);
   if(NATIVE&&NATIVE.httpRequest){
     return new Promise((res,rej)=>{const id="h"+(++httpSeq);httpWait[id]={res,t:setTimeout(()=>{delete httpWait[id];rej(new Error("timeout"))},tmo)};NATIVE.httpRequest(id,method,url,JSON.stringify(headers||{}),body||null)})
-      .then(r=>{if(r.status<=0)throw new Error("offline");return r});
+      .then(r=>{if(r.status<=0){const e=new Error("offline");e.detail=r.body||"";throw e}return r});
   }
   const ctl=new AbortController();const t=setTimeout(()=>ctl.abort(),tmo-5000);
   return fetch(url,{method,headers,body,signal:ctl.signal}).then(async r=>({status:r.status,body:await r.text()}))
-    .catch(e=>{throw new Error(e&&e.name==="AbortError"?"timeout":"offline")}).finally(()=>clearTimeout(t));
+    .catch(e=>{const x=new Error(e&&e.name==="AbortError"?"timeout":"offline");x.detail=String(e&&e.message||"");throw x}).finally(()=>clearTimeout(t));
 }
 const gemNum=x=>{const v=parseFloat(String(x==null?"":x).replace(",","."));return isFinite(v)?v:0};
+function netMsg(e){const d=String(e&&e.detail||"");
+  if(e&&e.message==="timeout"||/Timeout/i.test(d))return"Gemini hat zu lange gebraucht. Bitte nochmal versuchen.";
+  if(/UnknownHost|ENOTFOUND|Unable to resolve|NoRoute|Network is unreachable|ConnectException/i.test(d))return"Keine Internetverbindung zum Google-Server.";
+  if(/SSL|Certificate|Handshake/i.test(d))return"Die sichere Verbindung zu Google ist fehlgeschlagen (WLAN mit Anmeldeseite oder VPN?).";
+  return"Die Verbindung zu Gemini ist abgebrochen.";}
 function gemErrMsg(r){try{return JSON.parse(r.body).error.message||""}catch(e){return""}}
 function gemKeyProblem(r){const m=gemErrMsg(r);return(r.status===400||r.status===403)&&/api key|API_KEY|SERVICE_DISABLED|has not been used in project|is disabled/i.test(m)}
 function gemErr(r){
@@ -1126,61 +1136,95 @@ function gemParse(txt){
   if(a>=0&&b>a){try{return JSON.parse(t.slice(a,b+1))}catch(e){}}
   return null;
 }
-async function gemGenerate(parts,schema){
-  const g=gem(); if(!g.key)throw new Error("Kein API-Schlüssel hinterlegt.");
-  // Modellliste alle 3 Tage auffrischen
-  if(!g.models.length||Date.now()-(g.modelsAt||0)>3*864e5){try{await gemListModels()}catch(e){if(!g.models.length)throw e}}
-  const now=Date.now();
-  // Reihenfolge: gewähltes Modell, dann abwechselnd Flash und Flash-Lite (eigenes Kontingent je Modell)
-  const fl=g.models.filter(m=>!/lite/.test(m)), li=g.models.filter(m=>/lite/.test(m)), mix=[];
+/* ---------- Zwei Wege zu Gemini: über dein Firebase-Projekt (Google-Konto) oder eigenen API-Schlüssel ---------- */
+const FB_AI="https://firebasevertexai.googleapis.com/v1beta";
+const FB_MODELS=["gemini-3.8-flash","gemini-3.6-flash","gemini-3.5-flash-lite","gemini-3.1-flash-lite","gemini-flash-latest"];
+const gemReady=()=>!!((typeof SY!=="undefined"&&SY&&SY.cfg)||gem().key);
+function gemTransports(){
+  const g=gem(),list=[];
+  const fb=typeof SY!=="undefined"&&SY&&SY.cfg?{id:"fb",name:"Google-Konto (Firebase)",
+    url:m=>`${FB_AI}/projects/${SY.cfg.projectId}/models/${m}:generateContent`,
+    headers:async()=>{const h={"Content-Type":"application/json","x-goog-api-key":SY.cfg.apiKey,"x-goog-api-client":"gl-js/2.16.0 fire/2.16.0"};
+      if(loggedIn()){try{h.Authorization="Firebase "+(await idToken())}catch(e){}}return h},
+    models:()=>{const own=g.models.filter(m=>!/^gemini-2/.test(m));return[...new Set((own.length?own:[]).concat(FB_MODELS))]}}:null;
+  const key=g.key?{id:"key",name:"Eigener API-Schlüssel",url:m=>`${GEM}/models/${m}:generateContent`,headers:async()=>({"Content-Type":"application/json","x-goog-api-key":g.key}),models:()=>g.models}:null;
+  if(g.via==="key"){if(key)list.push(key);if(fb)list.push(fb)}else{if(fb)list.push(fb);if(key)list.push(key)}
+  return list;
+}
+const fbDisabled=r=>(r.status===403||r.status===400)&&/SERVICE_DISABLED|firebasevertexai|API_KEY_SERVICE_BLOCKED|are blocked|has not been used|is disabled|Firebase AI/i.test(r.body||"");
+async function gemRun(tr,parts,schema){
+  const g=gem(),now=Date.now();
+  if(tr.id==="key"&&(!g.models.length||Date.now()-(g.modelsAt||0)>3*864e5)){try{await gemListModels()}catch(e){if(!g.models.length)return{last:{status:e.message==="offline"?0:400,body:JSON.stringify({error:{message:e.message}})},stop:true,err:e}}}
+  const ms=tr.models(), fl=ms.filter(m=>!/lite/.test(m)), li=ms.filter(m=>/lite/.test(m)), mix=[];
   for(let i=0;i<Math.max(fl.length,li.length);i++){if(fl[i])mix.push(fl[i]);if(i%2===1&&li[(i-1)/2])mix.push(li[(i-1)/2])}
   li.forEach(m=>{if(!mix.includes(m))mix.push(m)});
-  let order=[...new Set([g.model].concat(fl.slice(0,2),li.slice(0,1),mix))].filter(Boolean);
-  const free=order.filter(m=>!(g.blocked[m]>now)); if(free.length)order=free;
-  order=order.slice(0,8);
-  let last=null, stop=false;
+  const pref=tr.id==="key"?g.model:g.fbModel;
+  let order=[...new Set([pref].concat(fl.slice(0,2),li.slice(0,1),mix))].filter(Boolean);
+  const bk=m=>tr.id+":"+m, free=order.filter(m=>!(g.blocked[bk(m)]>now)); if(free.length)order=free;
+  order=order.slice(0,7);
+  let last=null;
   for(const m of order){
     const opt={thinking:/^gemini-3/.test(m),schema:!!schema};
     for(let attempt=0;attempt<4;attempt++){
       const gc={responseMimeType:"application/json",temperature:0.2};
       if(opt.schema)gc.responseSchema=schema;
       if(opt.thinking)gc.thinkingConfig={thinkingLevel:"low"};
-      let r;
-      try{r=await httpReq("POST",`${GEM}/models/${m}:generateContent`,{"Content-Type":"application/json","x-goog-api-key":g.key},JSON.stringify({contents:[{role:"user",parts}],generationConfig:gc}))}
-      catch(e){throw e}
+      const r=await httpReq("POST",tr.url(m),await tr.headers(),JSON.stringify({contents:[{role:"user",parts}],generationConfig:gc}));
       if(r.status===200){
         let j=null;try{j=JSON.parse(r.body)}catch(e){}
         const c=j&&j.candidates&&j.candidates[0];
-        if(!c){last={status:200,body:""};if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw new Error("Gemini hat die Anfrage abgelehnt (Inhaltsfilter). Versuche ein anderes Foto.");break}
-        const txt=((c.content&&c.content.parts)||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join("");
-        const out=gemParse(txt);
+        if(!c){if(j&&j.promptFeedback&&j.promptFeedback.blockReason)throw new Error("Gemini hat die Anfrage abgelehnt (Inhaltsfilter). Versuche ein anderes Foto.");last={status:200,body:""};break}
+        const out=gemParse(((c.content&&c.content.parts)||[]).filter(p=>p.text&&!p.thought).map(p=>p.text).join(""));
         if(out&&typeof out==="object"){
-          g.blocked[m]=0; if(m!==g.model&&!g.manual)g.model=m; save();
-          return out;
+          g.blocked[bk(m)]=0; g.lastVia=tr.name; g.lastModel=m; g.lastOk=Date.now(); g.lastErr="";
+          if(tr.id==="key"){if(m!==g.model&&!g.manual)g.model=m}else g.fbModel=m;
+          save(); return{out};
         }
         if(c.finishReason==="SAFETY"||c.finishReason==="PROHIBITED_CONTENT")throw new Error("Gemini hat das Bild abgelehnt (Inhaltsfilter).");
-        if(attempt<1){continue}          // unvollständige Antwort → einmal neu versuchen
+        if(attempt<1)continue;
         last={status:200,body:""};break;
       }
       const msg=gemErrMsg(r);
       if(r.status===400&&opt.thinking&&/thinking/i.test(msg)){opt.thinking=false;continue}
       if(r.status===400&&opt.schema&&/schema|response_schema|responseSchema|Invalid JSON payload/i.test(msg)){opt.schema=false;continue}
-      if(gemKeyProblem(r)){last=r;stop=true;break}
+      if(tr.id==="fb"&&fbDisabled(r))return{last:r,stop:true,fbOff:true};
+      if(gemKeyProblem(r))return{last:r,stop:true};
       if(r.status===429){
         const d=gemRetrySec(r);
         if(!gemDaily(r)&&attempt<2&&d<=25){await sleep((d||5)*1000+500);continue}
-        g.blocked[m]=Date.now()+(gemDaily(r)?6*36e5:90000);
+        g.blocked[bk(m)]=Date.now()+(gemDaily(r)?6*36e5:90000);
       }
-      if(r.status===404||r.status===403)g.blocked[m]=Date.now()+864e5;
+      if(r.status===404||r.status===403)g.blocked[bk(m)]=Date.now()+864e5;
       if(r.status>=500&&attempt<1){await sleep(1500);continue}
       last=r;break;
     }
-    if(stop)break;
+  }
+  return{last};
+}
+async function gemGenerate(parts,schema){
+  const trs=gemTransports();
+  if(!trs.length)throw new Error("Gemini ist noch nicht eingerichtet (⚙️ → KI).");
+  let res=null,fbOff=false;
+  for(const tr of trs){
+    try{res=await gemRun(tr,parts,schema)}
+    catch(e){if(e.message==="offline"||e.message==="timeout"){gem().lastErr=(e.detail||e.message);save();throw e}throw e}
+    if(res.out)return res.out;
+    if(res.fbOff)fbOff=true;
   }
   save();
+  const last=res&&res.last;
+  gem().lastErr=last?(last.status+" "+gemErrMsg(last)).slice(0,300):"";save();
+  if(fbOff){const base="Gemini über dein Google-Konto ist noch nicht aktiviert. In der Firebase-Konsole: AI Logic → „Jetzt starten“ → „Gemini Developer API“ wählen, danach 2–3 Minuten warten.";
+    throw new Error(trs.length>1&&last&&!fbDisabled(last)?base+" (Eigener Schlüssel: "+gemErr(last)+")":base)}
   if(last&&last.status===200)throw new Error("Gemini hat keine verwertbare Antwort geliefert. Bitte nochmal versuchen.");
   throw new Error(gemErr(last||{status:0,body:""}));
 }
+async function gemPing(){
+  const t0=Date.now();
+  const o=await gemGenerate([{text:'Antworte nur mit JSON: {"ok":true}'}],{type:"OBJECT",properties:{ok:{type:"BOOLEAN"}},required:["ok"]});
+  return{ok:!!o.ok,ms:Date.now()-t0,via:gem().lastVia,model:gem().lastModel};
+}
+
 /* Antwortschemata – erzwingen sauberes JSON */
 const NUMS=["kcal","protein","carbs","fat"];
 const FOOD_SCHEMA={type:"OBJECT",properties:{items:{type:"ARRAY",items:{type:"OBJECT",properties:{name:{type:"STRING"},grams:{type:"NUMBER"},kcal:{type:"NUMBER"},protein:{type:"NUMBER"},carbs:{type:"NUMBER"},fat:{type:"NUMBER"}},required:["name","grams"].concat(NUMS)}},comment:{type:"STRING"}},required:["items"]};
@@ -1196,7 +1240,7 @@ Alle Nährwerte gelten für die angegebene Menge "grams" (NICHT pro 100 g). Sch�
 let camStream=null;
 function photoHTML(){
   const g=gem();
-  if(!g.key)return`<div class="empty" style="padding:14px 6px"><div style="font-size:44px">📸</div><b style="color:var(--ink)">KI-Fotoerkennung einrichten</b>
+  if(!gemReady())return`<div class="empty" style="padding:14px 6px"><div style="font-size:44px">📸</div><b style="color:var(--ink)">KI-Fotoerkennung einrichten</b>
     <div class="small" style="margin-top:6px;line-height:1.5">Fotografiere dein Essen – Google Gemini erkennt die Lebensmittel, schätzt die Mengen und berechnet die Kalorien. Dafür brauchst du einen kostenlosen API-Schlüssel von Google.</div></div>
     <button class="btn block" data-act="gemsetup">Jetzt einrichten</button>`;
   return`<div id="camArea"><div style="position:relative;border-radius:16px;overflow:hidden;background:#000;aspect-ratio:3/4">
@@ -1204,9 +1248,22 @@ function photoHTML(){
       <div id="camMsg" style="position:absolute;left:0;right:0;top:12px;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 3px #000">Kamera wird gestartet …</div>
       <button id="shutter" aria-label="Foto aufnehmen" style="position:absolute;left:50%;bottom:16px;transform:translateX(-50%);width:72px;height:72px;border-radius:50%;border:5px solid #fff;background:rgba(255,255,255,.35)"></button>
     </div>
-    <div class="grid2" style="margin-top:10px"><label class="btn sec" style="text-align:center;cursor:pointer">🖼️ Galerie<input type="file" id="galIn" accept="image/*" class="hidden"></label><button class="btn ghost" id="descBtn">✍️ Beschreiben</button></div>
-    <div id="descBox" class="hidden" style="margin-top:10px"><textarea class="inp" id="desc" rows="3" placeholder="z. B. 2 Scheiben Vollkornbrot mit Butter und Gouda, ein Cappuccino"></textarea><button class="btn block" id="descGo" style="margin-top:8px">Kalorien berechnen</button></div>
+    <div class="grid2" style="margin-top:10px"><label class="btn sec" style="text-align:center;cursor:pointer">🖼️ Galerie<input type="file" id="galIn" accept="image/*" class="hidden"></label><button class="btn ghost" id="descBtn">✍️ Lieber beschreiben</button></div>
     <div class="muted small" style="margin-top:8px;text-align:center">Tipp: Von schräg oben fotografieren, ganzer Teller im Bild.</div></div>`;
+}
+let textDraft="";
+function textHTML(){
+  if(!gemReady())return`<div class="note">Für die Schätzung braucht es Gemini. Richte es unter ⚙️ → KI ein.</div>`;
+  return`<label class="field"><span>Was hast du gegessen oder getrunken?</span><textarea class="inp" id="desc" rows="4" placeholder="z. B. 2 Scheiben Vollkornbrot mit Butter und Gouda, dazu ein Cappuccino">${esc(textDraft)}</textarea></label>
+    <div class="chips" id="descEx">${["Teller Spaghetti Bolognese","Döner mit allem","Müsli mit Milch und Banane","Großer Latte Macchiato","2 Stück Pizza Salami"].map(x=>`<button class="chip" data-ex="${esc(x)}">${esc(x)}</button>`).join("")}</div>
+    <button class="btn block" id="descGo">✨ Kalorien schätzen</button>
+    <div class="muted small" style="margin-top:8px;text-align:center">Je genauer (Menge, Zubereitung), desto besser die Schätzung.</div>`;
+}
+function bindText(){
+  const d=$("#desc"); if(!d)return;
+  d.oninput=()=>{textDraft=d.value}; setTimeout(()=>d.focus(),250);
+  $("#descEx").onclick=e=>{const b=e.target.closest("[data-ex]");if(!b)return;d.value=(d.value.trim()?d.value.trim()+", ":"")+b.dataset.ex;textDraft=d.value;d.focus()};
+  $("#descGo").onclick=()=>{const t=d.value.trim();if(!t){toast("Beschreibe kurz dein Essen");d.focus();return}textDraft="";analyzeText(t)};
 }
 async function startCam(){
   const msg=t=>{const m=$("#camMsg");if(m)m.textContent=t};
@@ -1216,8 +1273,7 @@ async function startCam(){
       const name=(f.name||"").toLowerCase(), mime=f.type||(/\.heic$/.test(name)?"image/heic":/\.heif$/.test(name)?"image/heif":/\.png$/.test(name)?"image/png":/\.webp$/.test(name)?"image/webp":"image/jpeg");
       if(f.size>15e6){toast("Bild ist zu groß (max. 15 MB)");renderAddBody();return}
       analyzePhoto(f,mime)}};
-  $("#descBtn").onclick=()=>{$("#descBox").classList.toggle("hidden");setTimeout(()=>$("#desc")&&$("#desc").focus(),100)};
-  $("#descGo").onclick=()=>{const t=$("#desc").value.trim();if(t){stopCam();analyzeText(t)}};
+  $("#descBtn").onclick=()=>{addMode="text";renderAddBody()};
   try{camStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:{ideal:"environment"},width:{ideal:1920},height:{ideal:1440}},audio:false})}
   catch(e){msg("Kein Kamerazugriff – nutze die Galerie.");$("#shutter").style.display="none";return}
   const v=$("#camVid"); if(!v){stopCam();return}
@@ -1260,8 +1316,9 @@ function aiWait(url,txt){const b=$("#addBody");if(!b)return;b.innerHTML=`${url?`
 function aiFail(e,url){
   const b=$("#addBody");if(!b)return;
   const m=e&&e.message||"";
-  const txt=m==="offline"?"Keine Verbindung zu Gemini – bist du online?":m==="timeout"?"Gemini hat zu lange gebraucht. Bitte nochmal versuchen.":/^(Unexpected|JSON|SyntaxError)/.test(m)?"Gemini hat keine verwertbare Antwort geliefert. Bitte nochmal versuchen.":(m||"Die Analyse hat nicht geklappt.");
-  b.innerHTML=`${url?`<img class="photo" src="${url}" alt="" onerror="this.remove()">`:""}<div class="note">${esc(txt)}</div>
+  const txt=m==="offline"||m==="timeout"?netMsg(e):/^(Unexpected|JSON|SyntaxError)/.test(m)?"Gemini hat keine verwertbare Antwort geliefert. Bitte nochmal versuchen.":(m||"Die Analyse hat nicht geklappt.");
+  const det=e&&e.detail?`<div class="muted small" style="margin-top:6px;word-break:break-word">Technisch: ${esc(String(e.detail).slice(0,200))}</div>`:"";
+  b.innerHTML=`${url?`<img class="photo" src="${url}" alt="" onerror="this.remove()">`:""}<div class="note">${esc(txt)}${det}</div>
     <div class="grid2" style="margin-top:10px"><button class="btn sec" id="aiRetry">Erneut versuchen</button><button class="btn ghost" id="aiNew">Neues Foto</button></div>`;
   $("#aiRetry").onclick=()=>lastAI.kind==="photo"?analyzePhoto(lastAI.blob,lastAI.mime):analyzeText(lastAI.text);
   $("#aiNew").onclick=()=>renderAddBody();
@@ -1296,27 +1353,48 @@ function showAI(out,url){
 
 /* ---------- Einrichtung im Profil ---------- */
 function geminiCardHTML(){
-  const g=gem();
-  return`<div class="card"><h3>🤖 KI-Fotoerkennung (Gemini)</h3>
-    ${g.key?`<div class="kv"><span>Status</span><b style="color:var(--brand)">✓ Eingerichtet</b></div>
-      <div class="kv" style="align-items:center"><span>Modell</span><select class="inp" id="gemModel" style="width:auto;max-width:60%;padding:6px">${(g.models.length?g.models:[g.model||"automatisch"]).map(m=>`<option ${m===g.model?"selected":""}>${esc(m)}</option>`).join("")}</select></div>
-      <div class="grid2" style="margin-top:10px"><button class="btn sec" data-act="gemtest">Verbindung testen</button><button class="btn ghost" data-act="gemremove" style="color:var(--danger)">Schlüssel entfernen</button></div>`
-    :`<div class="muted small" style="line-height:1.5;margin-bottom:10px">Für die Foto-Erkennung brauchst du einen API-Schlüssel von Google (kostenlose Stufe verfügbar).</div><button class="btn block" data-act="gemsetup">Einrichten</button>`}
-    <div class="muted small" style="margin-top:10px;line-height:1.45">Deine Fotos gehen direkt an Google. In der kostenlosen Stufe darf Google die Daten zur Verbesserung seiner Produkte nutzen.</div></div>`;
+  const g=gem(), fb=typeof SY!=="undefined"&&SY&&SY.cfg;
+  return`<div class="card"><h3>🤖 KI (Gemini)</h3>
+    <div class="kv"><span>Weg</span><b style="text-align:right">${fb&&g.via!=="key"?"Google-Konto (Firebase)":g.key?"Eigener API-Schlüssel":"–"}</b></div>
+    ${g.lastOk?`<div class="kv"><span>Zuletzt erfolgreich</span><span class="muted" style="text-align:right">${new Date(g.lastOk).toLocaleString("de-DE",{day:"numeric",month:"short",hour:"2-digit",minute:"2-digit"})}<br><small>${esc(g.lastModel||"")}</small></span></div>`:""}
+    ${g.lastErr?`<div class="kv"><span>Letzter Fehler</span><span class="small" style="text-align:right;color:var(--danger);max-width:62%;word-break:break-word">${esc(g.lastErr)}</span></div>`:""}
+    <button class="btn block" style="margin-top:8px" data-act="gemtest">Verbindung testen</button>
+    <button class="btn ghost block" style="margin-top:8px" data-act="gemsetup">Einstellungen</button>
+    <div class="muted small" style="margin-top:10px;line-height:1.45">Fotos und Beschreibungen gehen zur Auswertung an Google.</div></div>`;
+}
+async function runGemTest(){
+  openSheet("KI-Verbindung testen",`<div id="gtR"><div class="empty"><span class="spin"></span><div style="margin-top:8px">Teste Gemini …</div></div></div>`);
+  const out=$("#gtR"); const g=gem(); g.blocked={};
+  try{const r=await gemPing();
+    out.innerHTML=`<div class="note">✓ Gemini funktioniert!<br>Weg: <b>${esc(r.via)}</b><br>Modell: <b>${esc(r.model)}</b><br>Antwortzeit: ${(r.ms/1000).toFixed(1).replace(".",",")} s</div><button class="btn block" style="margin-top:10px" onclick="closeSheet()">OK</button>`}
+  catch(e){
+    const m=e.message==="offline"||e.message==="timeout"?netMsg(e):e.message;
+    out.innerHTML=`<div class="note" style="color:var(--danger);background:rgba(212,60,60,.08)">✗ ${esc(m)}${e.detail?`<div class="small" style="margin-top:6px;word-break:break-word">Technisch: ${esc(String(e.detail).slice(0,240))}</div>`:""}${g.lastErr&&!e.detail?`<div class="small" style="margin-top:6px;word-break:break-word">Antwort von Google: ${esc(g.lastErr)}</div>`:""}</div>
+      <div class="muted small" style="margin-top:10px">Schick mir einen Screenshot dieser Meldung, dann weiß ich genau, woran es liegt.</div>`}
+  if(tab==="profile")render();
 }
 function openGemSetup(){
-  openSheet("Gemini einrichten",`<ol style="padding-left:18px;margin:0 0 12px;line-height:1.6;font-size:14px">
-      <li>Öffne <a href="https://aistudio.google.com/apikey" style="color:var(--brand);font-weight:700">aistudio.google.com/apikey</a> und melde dich mit deinem Google-Konto an.</li>
-      <li>Tippe auf <b>„API-Schlüssel erstellen“</b> und kopiere ihn.</li>
-      <li>Füge ihn hier ein:</li></ol>
-    <label class="field"><input class="inp" id="gemKey" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(gem().key)}"></label>
-    <button class="btn block" id="gemSave">Speichern & testen</button><div id="gemRes" style="margin-top:10px"></div>`,()=>{
+  const g=gem(), fb=typeof SY!=="undefined"&&SY&&SY.cfg;
+  openSheet("KI-Einstellungen",`${fb?`<div class="card" style="margin:0 0 12px"><b>Über dein Google-Konto (empfohlen)</b>
+      <div class="muted small" style="margin:6px 0 8px;line-height:1.5">Gemini läuft über dein Firebase-Projekt <b>${esc(SY.cfg.projectId)}</b> – abgerechnet über dein Google-Konto, kein Schlüssel nötig, gilt auch für deine Familie. Einmalig aktivieren: <a href="https://console.firebase.google.com/project/${esc(SY.cfg.projectId)}/ailogic" style="color:var(--brand);font-weight:700">Firebase-Konsole → AI Logic</a> → „Jetzt starten“ → <b>Gemini Developer API</b>.</div>
+      <div class="seg" id="gvia"><button data-via="auto" class="${g.via!=="key"?"on":""}">Google-Konto zuerst</button><button data-via="key" class="${g.via==="key"?"on":""}">API-Schlüssel zuerst</button></div></div>`:""}
+    <div class="card" style="margin:0"><b>Eigener API-Schlüssel (optional)</b>
+      <div class="muted small" style="margin:6px 0 8px;line-height:1.5">Von <a href="https://aistudio.google.com/apikey" style="color:var(--brand);font-weight:700">aistudio.google.com/apikey</a>. Wird als Reserve genutzt, falls der andere Weg nicht klappt.</div>
+      <input class="inp" id="gemKey" placeholder="AIza…" autocomplete="off" autocapitalize="off" spellcheck="false" value="${esc(g.key)}">
+      ${g.key?`<div class="kv" style="align-items:center;margin-top:8px"><span>Modell</span><select class="inp" id="gemModel" style="width:auto;max-width:60%;padding:6px">${(g.models.length?g.models:[g.model||"automatisch"]).map(m=>`<option ${m===g.model?"selected":""}>${esc(m)}</option>`).join("")}</select></div>`:""}
+      <div class="grid2" style="margin-top:10px"><button class="btn" id="gemSave">Speichern</button>${g.key?`<button class="btn ghost" id="gemDel" style="color:var(--danger)">Entfernen</button>`:"<span></span>"}</div></div>
+    <div id="gemRes" style="margin-top:10px"></div>`,()=>{
+    const v=$("#gvia");if(v)v.onclick=e=>{const b=e.target.closest("[data-via]");if(!b)return;g.via=b.dataset.via;save();v.querySelectorAll("button").forEach(x=>x.classList.toggle("on",x===b))};
+    const mdl=$("#gemModel");if(mdl)mdl.onchange=()=>{g.model=mdl.value;g.manual=true;g.blocked={};save();toast("Modell: "+mdl.value)};
+    const del=$("#gemDel");if(del)del.onclick=()=>{g.key="";g.models=[];g.model="";g.manual=false;save();closeSheet();render();toast("Schlüssel entfernt")};
     $("#gemSave").onclick=async()=>{
-      const k=$("#gemKey").value.trim().replace(/\s/g,""); if(k.length<20){toast("Bitte den vollständigen Schlüssel einfügen");return}
-      const g=gem(); g.key=k; g.models=[]; g.model=""; g.manual=false; g.blocked={};
+      const k=$("#gemKey").value.trim().replace(/\s/g,"");
+      if(!k){closeSheet();runGemTest();return}
+      if(k.length<20){toast("Bitte den vollständigen Schlüssel einfügen");return}
+      g.key=k; g.models=[]; g.model=""; g.manual=false; g.blocked={};
       $("#gemRes").innerHTML=`<div class="empty" style="padding:8px"><span class="spin"></span></div>`;
-      try{const ms=await gemListModels();save();$("#gemRes").innerHTML=`<div class="note">✓ Verbunden! Modell: <b>${esc(ms[0])}</b>. Du kannst jetzt beim Hinzufügen „📷 Foto“ nutzen.</div>`;render()}
-      catch(e){$("#gemRes").innerHTML=`<div class="note" style="color:var(--danger);background:rgba(212,60,60,.08)">${esc(e.message==="offline"?"Keine Internetverbindung.":e.message)}</div>`}
+      try{const ms=await gemListModels();save();$("#gemRes").innerHTML=`<div class="note">✓ Schlüssel gültig. Modell: <b>${esc(ms[0])}</b></div>`;render()}
+      catch(e){$("#gemRes").innerHTML=`<div class="note" style="color:var(--danger);background:rgba(212,60,60,.08)">${esc(e.message==="offline"?"Keine Verbindung"+(e.detail?" ("+e.detail+")":""):e.message)}</div>`}
     };
   });
 }
@@ -1333,7 +1411,7 @@ function pushQuick(){
   }catch(e){}
 }
 const UPDATE_URL="https://raw.githubusercontent.com/TotesTierux/nutrifit/main/update.json";
-const APP_VERSION="2.8";
+const APP_VERSION="2.9";
 function appCode(){try{return NATIVE&&NATIVE.appVersion?NATIVE.appVersion():0}catch(e){return 0}}
 let updInfo=null;
 async function checkUpdate(manual){
@@ -1619,7 +1697,7 @@ function openRecipeEdit(id){
     <label class="field"><span>Zubereitung – ein Schritt pro Zeile</span><textarea class="inp" id="reSt" rows="5">${esc((r.steps||[]).join("\n"))}</textarea></label>
     <div class="muted small" style="margin-bottom:6px">Nährwerte pro Portion</div>
     <div class="grid4"><input class="inp" id="reK" type="number" inputmode="decimal" placeholder="kcal" value="${r.kcal||""}"><input class="inp" id="reP" type="number" inputmode="decimal" placeholder="Eiweiß" value="${r.p||""}"><input class="inp" id="reC" type="number" inputmode="decimal" placeholder="KH" value="${r.c||""}"><input class="inp" id="reF" type="number" inputmode="decimal" placeholder="Fett" value="${r.f||""}"></div>
-    ${gem().key?`<button class="btn sec block" id="reAI" style="margin-top:8px">✨ Nährwerte per KI berechnen</button>`:""}
+    ${gemReady()?`<button class="btn sec block" id="reAI" style="margin-top:8px">✨ Nährwerte per KI berechnen</button>`:""}
     <label class="field" style="margin-top:12px"><span>Stichworte (optional, mit Komma)</span><input class="inp" id="reT" value="${esc((r.tags||[]).join(", "))}" placeholder="schnell, vegetarisch, familie"></label>
     <button class="btn block" id="reGo">Speichern</button>`,()=>{
     let ic=r.ic||"🍽️";
@@ -1640,7 +1718,7 @@ function openRecipeEdit(id){
   });
 }
 function openAIRecipes(){
-  if(!gem().key){openGemSetup();return}
+  if(!gemReady()){openGemSetup();return}
   const T=targets();
   openSheet("✨ KI-Rezeptvorschläge",`<label class="field"><span>Worauf hast du Lust? Was ist noch da? (optional)</span><textarea class="inp" id="aiW" rows="3" placeholder="z. B. schnell, vegetarisch, mit Brokkoli und Reis, kinderfreundlich"></textarea></label>
     <button class="btn block" id="aiGo">3 Rezepte vorschlagen</button><div id="aiR" style="margin-top:12px"></div>`,()=>{

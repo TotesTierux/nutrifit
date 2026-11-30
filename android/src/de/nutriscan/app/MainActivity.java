@@ -421,7 +421,7 @@ public class MainActivity extends Activity {
                         }
                     } catch (Exception e) {
                         status = 0;
-                        resp = "";
+                        resp = e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "");
                     } finally {
                         if (c != null) c.disconnect();
                     }
