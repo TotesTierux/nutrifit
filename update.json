@@ -1,6 +1,6 @@
 {
-  "versionCode": 13,
-  "versionName": "2.9",
-  "apk": "https://raw.githubusercontent.com/TotesTierux/nutrifit/main/apk/NutriFit-2.9.apk",
-  "notes": "Gemini über dein Google-Konto (Firebase) – kein API-Schlüssel mehr nötig\nNeuer Reiter „✍️ Text“: Essen beschreiben, Gemini schätzt die Kalorien\nIn der Suche: „Mit KI schätzen“ und „Online suchen“\nGenaue Fehlermeldungen statt „Bist du online?“\nKI-Verbindung testen unter ⚙️ → KI"
+  "versionCode": 14,
+  "versionName": "2.10",
+  "apk": "https://raw.githubusercontent.com/TotesTierux/nutrifit/main/apk/NutriFit-2.10.apk",
+  "notes": "Behoben: „Software caused connection abort“ bei Gemini (nach WLAN-/Mobilfunk-Wechsel)\nAbgebrochene Verbindungen werden automatisch neu aufgebaut"
 }

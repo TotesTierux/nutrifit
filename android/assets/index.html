@@ -564,7 +564,7 @@ function profileHTML(){
     <div class="muted small" style="margin-bottom:10px">Ernährung, Training und Fasten liegen nur lokal auf diesem Gerät. Sichere sie ab und zu per Backup – z. B. als Nachricht an dich selbst. Hier kannst du auch ein Backup aus der alten FitLog- oder NutriScan-App einfügen.</div>
     <div class="grid2"><button class="btn sec" data-act="export">Backup teilen</button><button class="btn sec" data-act="import">Backup einfügen</button></div>
     <button class="btn ghost block" style="margin-top:10px;color:var(--danger)" data-act="reset">Alle Daten löschen</button></div>
-  <div class="muted small" style="text-align:center;padding:8px 0 4px">NutriFit 2.9 · Produktdaten: Open Food Facts (ODbL). Nährwerte sind Richtwerte und ersetzen keine Ernährungsberatung.</div>`;
+  <div class="muted small" style="text-align:center;padding:8px 0 4px">NutriFit 2.10 · Produktdaten: Open Food Facts (ODbL). Nährwerte sind Richtwerte und ersetzen keine Ernährungsberatung.</div>`;
 }
 function profileForm(p){
   p=p||{sex:"f",age:30,height:170,weight:70,target:65,activity:1.375,goal:"lose"};
@@ -1169,7 +1169,11 @@ async function gemRun(tr,parts,schema){
       const gc={responseMimeType:"application/json",temperature:0.2};
       if(opt.schema)gc.responseSchema=schema;
       if(opt.thinking)gc.thinkingConfig={thinkingLevel:"low"};
-      const r=await httpReq("POST",tr.url(m),await tr.headers(),JSON.stringify({contents:[{role:"user",parts}],generationConfig:gc}));
+      let r;
+      try{r=await httpReq("POST",tr.url(m),await tr.headers(),JSON.stringify({contents:[{role:"user",parts}],generationConfig:gc}))}
+      catch(e){ // abgebrochene Verbindung (Netzwechsel o. Ä.) → kurz warten, neu versuchen
+        if(e.message==="offline"&&/abort|reset|closed|EOF|unexpected end|broken pipe/i.test(e.detail||"")&&attempt<2){await sleep(800);continue}
+        throw e}
       if(r.status===200){
         let j=null;try{j=JSON.parse(r.body)}catch(e){}
         const c=j&&j.candidates&&j.candidates[0];
@@ -1411,7 +1415,7 @@ function pushQuick(){
   }catch(e){}
 }
 const UPDATE_URL="https://raw.githubusercontent.com/TotesTierux/nutrifit/main/update.json";
-const APP_VERSION="2.9";
+const APP_VERSION="2.10";
 function appCode(){try{return NATIVE&&NATIVE.appVersion?NATIVE.appVersion():0}catch(e){return 0}}
 let updInfo=null;
 async function checkUpdate(manual){

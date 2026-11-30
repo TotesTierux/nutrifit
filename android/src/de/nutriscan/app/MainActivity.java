@@ -43,6 +43,9 @@ public class MainActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // Android würde sonst alte Keep-Alive-Verbindungen wiederverwenden – nach Netzwechsel
+        // (WLAN ↔ Mobil) oder Server-Timeout führt das zu "Software caused connection abort".
+        System.setProperty("http.keepAlive", "false");
         getWindow().setStatusBarColor(Color.parseColor("#0F766E"));
         getWindow().setNavigationBarColor(Color.WHITE);
         if (Build.VERSION.SDK_INT >= 26) {
@@ -384,11 +387,14 @@ public class MainActivity extends Activity {
                 public void run() {
                     int status = 0;
                     String resp = "";
+                    for (int attempt = 0; attempt < 2; attempt++) {
                     HttpURLConnection c = null;
+                    boolean retry = false;
                     try {
                         URL u = new URL(url);
                         if (!"https".equals(u.getProtocol())) throw new Exception("https only");
                         c = (HttpURLConnection) u.openConnection();
+                        c.setRequestProperty("Connection", "close");
                         boolean post = "POST".equals(method);
                         c.setConnectTimeout(15000);
                         c.setReadTimeout(post ? 180000 : 15000);
@@ -422,8 +428,15 @@ public class MainActivity extends Activity {
                     } catch (Exception e) {
                         status = 0;
                         resp = e.getClass().getSimpleName() + (e.getMessage() != null ? ": " + e.getMessage() : "");
+                        // Abgebrochene/zurückgesetzte Verbindung → einmal neu verbinden
+                        retry = attempt == 0 && (e instanceof java.net.SocketException || e instanceof javax.net.ssl.SSLException
+                                || e instanceof java.io.EOFException || e instanceof java.net.ProtocolException
+                                || (e instanceof java.io.IOException && String.valueOf(e.getMessage()).matches("(?i).*(abort|reset|closed|unexpected end|broken pipe).*")));
                     } finally {
                         if (c != null) c.disconnect();
+                    }
+                    if (!retry) break;
+                    try { Thread.sleep(400); } catch (InterruptedException ignored) { }
                     }
                     final String js = "window.__httpCb(" + JSONObject.quote(id) + "," + status + "," + JSONObject.quote(resp) + ")";
                     runOnUiThread(new Runnable() {
